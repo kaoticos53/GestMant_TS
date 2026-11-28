@@ -278,11 +278,20 @@ export default function Dashboard() {
     return <DashboardInactiveNotice onSignOut={() => void handleSignOut()} />;
   }
 
+  const openAiRecord = navigation.target.incidentId
+    ? ({ kind: "incident", id: navigation.target.incidentId } as const)
+    : navigation.target.requestId
+      ? ({ kind: "request", id: navigation.target.requestId } as const)
+      : navigation.target.purchaseOrderId
+        ? ({ kind: "purchaseOrder", id: navigation.target.purchaseOrderId } as const)
+        : null;
+
   return (
     <AbilityProvider>
       <WorkshopAiChatProvider
         enabled={!isGuest}
         activeView={MODULE_META[activeTab]?.title}
+        openRecord={openAiRecord}
         showDebugTools={adminOk}
       >
         <div className="flex min-h-screen flex-col overflow-x-clip bg-background lg:flex-row">

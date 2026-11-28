@@ -1,3 +1,5 @@
+import { PURCHASE_ORDER_STATUS_META } from "../purchasing";
+import { INCIDENT_STATUS_META, PRIORITY_META, STATUS_META } from "../workshop";
 import type { AiResultTable } from "./types";
 
 function str(val: unknown): string {
@@ -5,6 +7,16 @@ function str(val: unknown): string {
   if (typeof val === "number") return String(val);
   if (typeof val === "boolean") return val ? "Sí" : "No";
   return String(val);
+}
+
+function labelFromMeta(
+  meta: Record<string, { label: string }>,
+  value: unknown,
+): string {
+  if (typeof value === "string" && value in meta) {
+    return meta[value].label;
+  }
+  return str(value);
 }
 
 /**
@@ -38,7 +50,7 @@ export function buildToolResultTable(
           ref: typeof row.reference === "string" ? row.reference : undefined,
           cells: {
             reference: str(row.reference),
-            status: str(row.status),
+            status: labelFromMeta(INCIDENT_STATUS_META, row.status),
             reportedAt: str(row.reportedAt),
             model: str(row.model),
             description: str(row.description),
@@ -109,8 +121,8 @@ export function buildToolResultTable(
           ref: typeof row.reference === "string" ? row.reference : undefined,
           cells: {
             reference: str(row.reference),
-            status: str(row.status),
-            priority: str(row.priority),
+            status: labelFromMeta(STATUS_META, row.status),
+            priority: labelFromMeta(PRIORITY_META, row.priority),
             requesterName: str(row.requesterName),
             equipment: str(row.equipment),
           },
@@ -131,7 +143,7 @@ export function buildToolResultTable(
           ref: typeof row.reference === "string" ? row.reference : undefined,
           cells: {
             reference: str(row.reference),
-            status: str(row.status),
+            status: labelFromMeta(PURCHASE_ORDER_STATUS_META, row.status),
             supplier: str(row.supplier),
             linesCount: str(row.linesCount),
           },

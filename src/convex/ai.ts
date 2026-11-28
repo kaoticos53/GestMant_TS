@@ -26,9 +26,11 @@ import { compactChatTurns } from "../lib/ai/memory";
 import { buildToolResultTable } from "../lib/ai/tables";
 import type { AiResultTable } from "../lib/ai/types";
 import { isClosedIncident } from "../lib/incidentFlow";
+import { PURCHASE_ORDER_STATUS_META } from "../lib/purchasing";
 import { DEFAULT_ROLE, effectiveUserRoles, isAdminUser } from "../lib/roles";
 import { richDocToPlainText } from "../lib/richDoc";
 import { truncateWithEllipsis } from "../lib/text";
+import { INCIDENT_STATUS_META, STATUS_META } from "../lib/workshop";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -60,6 +62,14 @@ async function activeMemberDoc(ctx: QueryCtx): Promise<Doc<"users"> | null> {
 export const availability = query({
   args: {},
   handler: async (ctx) => {
+    const emptyCapabilities = {
+      equipment: false,
+      incidents: false,
+      requests: false,
+      purchasing: false,
+      parts: false,
+      manuals: false,
+    };
     const member = await activeMemberDoc(ctx);
     if (member === null) {
       return {
@@ -70,6 +80,9 @@ export const availability = query({
           workshopChat: false,
           mailTriage: false,
         },
+        capabilities: emptyCapabilities,
+        requestsOwnOnly: false,
+        canViewMailbox: false,
       };
     }
 
@@ -89,11 +102,10 @@ export const availability = query({
     }
     const hasEnv = (process.env.DEEPSEEK_API_KEY ?? "").trim() !== "";
     const assignedRoles = effectiveUserRoles(member);
-    const roleAllowed = isAiRoleAllowed(
-      assignedRoles.length > 0 ? assignedRoles : [DEFAULT_ROLE],
-      row?.allowedRoles ?? [],
-    );
+    const roles = assignedRoles.length > 0 ? assignedRoles : [DEFAULT_ROLE];
+    const roleAllowed = isAiRoleAllowed(roles, row?.allowedRoles ?? []);
     const baseAvailable = enabled && (hasUsableStored || hasEnv) && roleAllowed;
+    const grants = await grantsForRoles(ctx, roles);
 
     const tasks = {
       labelScanner: baseAvailable && (row?.tasks?.labelScanner ?? true),
@@ -105,6 +117,12 @@ export const availability = query({
     return {
       available: baseAvailable,
       tasks,
+      capabilities: aiCapabilitiesFromGrants(grants),
+      requestsOwnOnly:
+        !grants.viewRequests &&
+        !grants.decideRequests &&
+        Boolean(grants.createRequests),
+      canViewMailbox: Boolean(grants.viewMailbox),
     };
   },
 });
@@ -148,6 +166,52 @@ export const activeMemberProfile = internalQuery({
         Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
     };
+  },
+});
+
+export const openRecordContext = internalQuery({
+  args: {
+    kind: v.union(
+      v.literal("incident"),
+      v.literal("request"),
+      v.literal("purchaseOrder"),
+    ),
+    id: v.string(),
+    userId: v.id("users"),
+    canIncidents: v.boolean(),
+    canRequests: v.boolean(),
+    requestsOwnOnly: v.boolean(),
+    canPurchasing: v.boolean(),
+  },
+  handler: async (ctx, args): Promise<string | null> => {
+    if (args.kind === "incident") {
+      if (!args.canIncidents) return null;
+      const docId = ctx.db.normalizeId("incidents", args.id);
+      if (!docId) return null;
+      const inc = await ctx.db.get(docId);
+      if (!inc || inc.deletedAt !== undefined) return null;
+      const statusLabel = INCIDENT_STATUS_META[inc.status]?.label ?? inc.status;
+      return `Incidencia ${inc.reference} | Estado: ${statusLabel}${inc.model ? ` | Equipo/Modelo: ${inc.model}` : ""}${inc.assigneeName ? ` | Asignada a: ${inc.assigneeName}` : ""} | Descripción: ${truncateWithEllipsis(richDocToPlainText(inc.description), 220)}`;
+    }
+    if (args.kind === "request") {
+      if (!args.canRequests) return null;
+      const docId = ctx.db.normalizeId("partRequests", args.id);
+      if (!docId) return null;
+      const req = await ctx.db.get(docId);
+      if (!req || req.deletedAt !== undefined) return null;
+      if (args.requestsOwnOnly && req.requesterId !== args.userId) return null;
+      const statusLabel = STATUS_META[req.status]?.label ?? req.status;
+      const items = req.lines.map((l) => `${l.quantity}x ${l.name}`).join(", ");
+      return `Petición de repuesto ${req.reference} | Estado: ${statusLabel} | Solicitante: ${req.requesterName}${req.equipment ? ` | Equipo: ${req.equipment}` : ""} | Repuestos: ${truncateWithEllipsis(items, 180)}`;
+    }
+    if (!args.canPurchasing) return null;
+    const docId = ctx.db.normalizeId("purchaseOrders", args.id);
+    if (!docId) return null;
+    const po = await ctx.db.get(docId);
+    if (!po) return null;
+    const statusLabel =
+      PURCHASE_ORDER_STATUS_META[po.status]?.label ?? po.status;
+    return `Orden de compra ${po.reference} | Estado: ${statusLabel} | Proveedor: ${po.supplier} | Líneas: ${po.lines.length}`;
   },
 });
 
@@ -554,6 +618,7 @@ async function dispatchWorkshopTool(
         await ctx.runQuery(internal._ai.workshopTools.queryIncidents, {
           query: strArg("query"),
           onlyOpen: strArg("onlyOpen") === "true",
+          assigneeId: strArg("mineOnly") === "true" ? actor.userId : undefined,
         }),
       );
     case "search_spare_parts":
@@ -567,7 +632,10 @@ async function dispatchWorkshopTool(
       return recordTable(
         await ctx.runQuery(internal._ai.workshopTools.queryPartRequests, {
           query: strArg("query"),
-          requesterId: actor.requestsOwnOnly ? actor.userId : undefined,
+          requesterId:
+            actor.requestsOwnOnly || strArg("mineOnly") === "true"
+              ? actor.userId
+              : undefined,
         }),
       );
     case "search_purchase_orders":
@@ -623,6 +691,16 @@ export const askWorkshop = action({
   args: {
     question: v.string(),
     activeView: v.optional(v.string()),
+    openRecord: v.optional(
+      v.object({
+        kind: v.union(
+          v.literal("incident"),
+          v.literal("request"),
+          v.literal("purchaseOrder"),
+        ),
+        id: v.string(),
+      }),
+    ),
     debug: v.optional(v.boolean()),
     history: v.optional(
       v.array(
@@ -684,11 +762,24 @@ export const askWorkshop = action({
       (m) => member.capabilities[m],
     );
 
+    const openRecordSummary = args.openRecord
+      ? ((await ctx.runQuery(internal.ai.openRecordContext, {
+          kind: args.openRecord.kind,
+          id: args.openRecord.id,
+          userId: member.userId,
+          canIncidents: member.capabilities.incidents,
+          canRequests: member.capabilities.requests,
+          requestsOwnOnly: member.requestsOwnOnly,
+          canPurchasing: member.capabilities.purchasing,
+        })) ?? undefined)
+      : undefined;
+
     const taskCfg = config.taskParams.workshop_chat;
     const messages = buildWorkshopChatMessages({
       question,
       history: compactChatTurns(args.history ?? []),
       context,
+      openRecordSummary,
       customPrompt: taskCfg.customPrompt,
       variables: {
         usuario_nombre: member.name,

@@ -1,15 +1,34 @@
 import { v } from "convex/values";
+import {
+  expandWorkshopQuery,
+  normalizeMemoryToken,
+  tokenizeMemoryText,
+} from "../../lib/ai/memory";
 import { isClosedIncident } from "../../lib/incidentFlow";
 import { richDocToPlainText } from "../../lib/richDoc";
 import { truncateWithEllipsis } from "../../lib/text";
+import { INCIDENT_STATUS_META, STATUS_META } from "../../lib/workshop";
 import { internalQuery } from "../_generated/server";
 
 const MAX_TOOL_RESULTS = 25;
 
 function matchesQuery(fields: Array<string | undefined>, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (q === "") return true;
-  return fields.some((f) => f !== undefined && f.toLowerCase().includes(q));
+  const trimmed = query.trim();
+  if (trimmed === "") return true;
+  const haystack = normalizeMemoryToken(
+    fields.filter((f): f is string => Boolean(f)).join(" "),
+  );
+  if (haystack === "") return false;
+  const tokens = tokenizeMemoryText(trimmed);
+  if (tokens.length === 0) {
+    const fallback = normalizeMemoryToken(trimmed);
+    return fallback === "" ? true : haystack.includes(fallback);
+  }
+  return tokens.every((token) => {
+    if (haystack.includes(token)) return true;
+    const expanded = expandWorkshopQuery(token);
+    return expanded.some((syn) => haystack.includes(syn));
+  });
 }
 
 export const queryStats = internalQuery({
@@ -194,6 +213,7 @@ export const queryIncidents = internalQuery({
   args: {
     query: v.optional(v.string()),
     onlyOpen: v.optional(v.boolean()),
+    assigneeId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     const rows = await ctx.db
@@ -206,10 +226,19 @@ export const queryIncidents = internalQuery({
       .filter((inc) => {
         if (inc.deletedAt !== undefined) return false;
         if (args.onlyOpen && isClosedIncident(inc.status)) return false;
+        if (
+          args.assigneeId &&
+          inc.assigneeId !== args.assigneeId &&
+          inc.workshopAssigneeId !== args.assigneeId
+        ) {
+          return false;
+        }
         return matchesQuery(
           [
             inc.reference,
             inc.status,
+            INCIDENT_STATUS_META[inc.status]?.label,
+            inc.assigneeName,
             inc.equipmentKind,
             inc.model,
             inc.serialNumber,
@@ -222,6 +251,8 @@ export const queryIncidents = internalQuery({
       .map((inc) => ({
         reference: inc.reference,
         status: inc.status,
+        statusLabel: INCIDENT_STATUS_META[inc.status]?.label ?? inc.status,
+        assigneeName: inc.assigneeName ?? null,
         reportedAt: new Date(inc.reportedAt).toISOString().slice(0, 10),
         model: inc.model ?? null,
         serialNumber: inc.serialNumber ?? null,
@@ -319,7 +350,14 @@ export const queryPartRequests = internalQuery({
         }
         const lineText = req.lines.map((l) => l.name).join(" ");
         return matchesQuery(
-          [req.reference, req.status, req.requesterName, req.equipment, lineText],
+          [
+            req.reference,
+            req.status,
+            STATUS_META[req.status]?.label,
+            req.requesterName,
+            req.equipment,
+            lineText,
+          ],
           q,
         );
       })
@@ -327,6 +365,7 @@ export const queryPartRequests = internalQuery({
       .map((req) => ({
         reference: req.reference,
         status: req.status,
+        statusLabel: STATUS_META[req.status]?.label ?? req.status,
         priority: req.priority,
         requesterName: req.requesterName,
         equipment: req.equipment ?? null,

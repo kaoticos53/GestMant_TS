@@ -1,4 +1,42 @@
 import type { ReactNode } from "react";
+import { dispatchAiOpenReference } from "@/lib/aiBridge";
+
+const INLINE_REF_RE = /\b((?:INC|PET|OC)-\d+|EQ-\d+)\b/g;
+
+function renderTextWithRefs(segment: string, keyPrefix: string): ReactNode {
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  INLINE_REF_RE.lastIndex = 0;
+  let match = INLINE_REF_RE.exec(segment);
+  let idx = 0;
+
+  while (match !== null) {
+    if (match.index > lastIndex) {
+      parts.push(segment.slice(lastIndex, match.index));
+    }
+    const ref = match[1];
+    parts.push(
+      <button
+        key={`${keyPrefix}-ref-${idx}`}
+        type="button"
+        title={`Abrir ${ref} en la ventana principal`}
+        onClick={() => dispatchAiOpenReference({ reference: ref })}
+        className="inline rounded px-0.5 font-mono text-[12px] font-medium text-primary underline underline-offset-2 transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {ref}
+      </button>,
+    );
+    lastIndex = match.index + ref.length;
+    idx += 1;
+    match = INLINE_REF_RE.exec(segment);
+  }
+
+  if (parts.length === 0) return segment;
+  if (lastIndex < segment.length) {
+    parts.push(segment.slice(lastIndex));
+  }
+  return parts;
+}
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -9,13 +47,15 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
   while (match !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(
+        renderTextWithRefs(text.slice(lastIndex, match.index), `${keyPrefix}-t-${idx}`),
+      );
     }
     const token = match[0];
     if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(
         <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold">
-          {token.slice(2, -2)}
+          {renderTextWithRefs(token.slice(2, -2), `${keyPrefix}-bt-${idx}`)}
         </strong>,
       );
     } else if (token.startsWith("`") && token.endsWith("`")) {
@@ -38,7 +78,9 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(
+      renderTextWithRefs(text.slice(lastIndex), `${keyPrefix}-end`),
+    );
   }
   return nodes;
 }

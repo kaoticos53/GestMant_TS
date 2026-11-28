@@ -1,10 +1,19 @@
-import type { RefObject } from "react";
-import { Database, ExternalLink, Loader2, Table2 } from "lucide-react";
+import { useState, type RefObject } from "react";
+import {
+  Check,
+  Copy,
+  Database,
+  ExternalLink,
+  Loader2,
+  RotateCcw,
+  Table2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type {
-  AiDebugTraceEntry,
-  AiResultTable,
-  WorkshopChatTurn,
+import {
+  aiToolLabel,
+  type AiDebugTraceEntry,
+  type AiResultTable,
+  type WorkshopChatTurn,
 } from "@/lib/ai";
 import { dispatchAiOpenReference, dispatchAiShowTables } from "@/lib/aiBridge";
 import { cn } from "@/lib/utils";
@@ -12,6 +21,8 @@ import { AiMarkdownMessage } from "./AiMarkdownMessage";
 
 export interface AiChatEntry extends WorkshopChatTurn {
   id: string;
+  error?: boolean;
+  retryQuestion?: string;
   citedReferences?: string[];
   usedTools?: string[];
   tables?: AiResultTable[];
@@ -23,6 +34,7 @@ export interface AiChatMessagesListProps {
   loading: boolean;
   suggestions: readonly string[];
   onSelectSuggestion: (text: string) => void;
+  onRetry?: (text: string) => void;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   messagesEndRef: RefObject<HTMLDivElement | null>;
 }
@@ -32,12 +44,28 @@ export function AiChatMessagesList({
   loading,
   suggestions,
   onSelectSuggestion,
+  onRetry,
   scrollContainerRef,
   messagesEndRef,
 }: AiChatMessagesListProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (entry: AiChatEntry) => {
+    try {
+      await navigator.clipboard.writeText(entry.content);
+      setCopiedId(entry.id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === entry.id ? null : prev));
+      }, 1500);
+    } catch {
+      // Silencioso si el navegador bloquea el portapapeles
+    }
+  };
+
   return (
     <div
       ref={scrollContainerRef}
+      aria-live="polite"
       className="flex-1 space-y-3 overflow-y-auto bg-muted/15 p-4"
     >
       {entries.length === 0 ? (
@@ -69,11 +97,53 @@ export function AiChatMessagesList({
               "max-w-[90%] rounded-lg px-3.5 py-2.5 text-sm",
               entry.role === "user"
                 ? "ml-auto bg-primary text-primary-foreground"
-                : "mr-auto border bg-background text-foreground",
+                : entry.error
+                  ? "mr-auto border border-destructive/40 bg-destructive/5 text-foreground"
+                  : "mr-auto border bg-background text-foreground",
             )}
           >
             {entry.role === "assistant" ? (
-              <AiMarkdownMessage content={entry.content} />
+              <>
+                <AiMarkdownMessage content={entry.content} />
+                {entry.error && entry.retryQuestion && onRetry && (
+                  <div className="mt-2 flex items-center gap-2 border-t border-destructive/20 pt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1.5 text-xs"
+                      disabled={loading}
+                      onClick={() => onRetry(entry.retryQuestion!)}
+                    >
+                      <RotateCcw className="size-3" />
+                      Reintentar
+                    </Button>
+                  </div>
+                )}
+                {!entry.error && (
+                  <div className="mt-1.5 flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                      onClick={() => void handleCopy(entry)}
+                    >
+                      {copiedId === entry.id ? (
+                        <>
+                          <Check className="size-3 text-emerald-600" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="size-3" />
+                          Copiar
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                )}
+              </>
             ) : (
               <p className="whitespace-pre-wrap leading-relaxed">
                 {entry.content}
@@ -84,12 +154,12 @@ export function AiChatMessagesList({
                 <Database className="size-3 shrink-0" />
                 <span>Consultado:</span>
                 {entry.usedTools.map((tool) => (
-                  <code
+                  <span
                     key={tool}
-                    className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]"
+                    className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80"
                   >
-                    {tool}
-                  </code>
+                    {aiToolLabel(tool)}
+                  </span>
                 ))}
               </div>
             )}

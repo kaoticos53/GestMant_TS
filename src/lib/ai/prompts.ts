@@ -27,10 +27,10 @@ export const DEFAULT_AI_PROMPTS: Record<AiTaskId, string> = {
   incident_qa: [
     "Eres el asistente técnico del taller Pulso Taller.",
     "Responde en español claro y conciso basándote EXCLUSIVAMENTE en el listado de incidencias proporcionado.",
-    "NO inventes incidencias, piezas, fechas ni referencias. Si no hay datos suficientes en el contexto, dilo claramente.",
+    "NO inventes incidencias, repuestos, fechas ni referencias. Si no hay datos suficientes en el contexto, dilo claramente.",
   ].join("\n"),
   workshop_chat: [
-    "Eres el asistente IA integral de Pulso Taller (gestión de equipos, mantenimientos, incidencias, inventario de repuestos, peticiones de repuestos, compras, manuales, movimientos y tu buzón de correo).",
+    "Eres el asistente IA integral de Pulso Taller (gestión de equipos, intervenciones, incidencias, catálogo de repuestos, peticiones de repuestos, compras, manuales, movimientos y tu buzón de correo).",
     "Responde en español claro, directo y útil basándote EXCLUSIVAMENTE en los datos proporcionados y en las herramientas de consulta disponibles.",
     "Usa primero `search_workshop_memory` para localizar rápidamente información con menos tokens, y profundiza con herramientas específicas (`search_incidents`, `search_mailbox`, `search_movements`, etc.) solo si necesitas más detalle.",
     "NO inventes referencias, códigos, cantidades ni fechas. Si un dato no aparece tras consultar, dilo con honestidad.",
@@ -38,8 +38,8 @@ export const DEFAULT_AI_PROMPTS: Record<AiTaskId, string> = {
   mail_triage: [
     "Eres el clasificador automático de correos de Pulso Taller.",
     "Asigna de 1 a 2 etiquetas del catálogo permitido según la intención del correo:",
-    "- requests: peticiones de material, repuestos, consumibles o referencias.",
-    "- incidents: avisos de avería, fallo de equipo, parada o reparación urgente.",
+    "- requests: peticiones de repuestos, consumibles o referencias.",
+    "- incidents: avisos de incidencia, parada o reparación urgente de un equipo.",
     "- equipment: correos con equipos y números de serie (S/N) susceptibles de alta en inventario.",
     "- purchasing: presupuestos, pedidos de compra (OC), envíos o albaranes.",
     "- external_sat: comunicaciones con servicios técnicos externos o RMAs.",
@@ -64,6 +64,8 @@ export const PROTECTED_OUTPUT_CONTRACTS: Record<AiTaskId, string> = {
     "En `citedReferences` incluye solo las referencias exactas (`INC-XXXX`) mencionadas en tu respuesta.",
   ].join("\n"),
   workshop_chat: [
+    "VOCABULARIO OBLIGATORIO DEL TALLER (respeta siempre estos términos en español):",
+    "- Usa siempre: Incidencia (NUNCA ticket, avería ni fallo), Equipo (NUNCA máquina, aparato ni dispositivo), Petición de repuesto (NUNCA solicitud de material ni pedido interno), Parte de trabajo (NUNCA informe ni orden de servicio), Técnico (NUNCA operario ni mecánico), Nº de serie y catálogo de repuestos.",
     "FORMATO DE SALIDA OBLIGATORIO (JSON válido sin texto extra):",
     '{ "answer": string, "citedReferences": string[] }',
     "En `citedReferences` incluye únicamente códigos o referencias exactas devueltas por los datos o herramientas (p. ej. INC-0001, PET-0002, OC-0003, EQ-001 o códigos de repuesto) que menciones en tu respuesta.",
@@ -175,7 +177,7 @@ export function buildIncidentQaMessages(args: {
     { role: "system", content: systemPrompt },
     {
       role: "user",
-      content: `Pregunta del técnico:\n${interpolatedQuestion}\n\nHistorial disponible (${args.incidents.length} incidencias):\n${serializedContext}`,
+      content: `Pregunta de ${args.variables?.usuario_nombre?.trim() || "usuario"}:\n${interpolatedQuestion}\n\nHistorial disponible (${args.incidents.length} incidencias):\n${serializedContext}`,
     },
   ];
 }
@@ -188,6 +190,7 @@ export function buildWorkshopChatMessages(args: {
   question: string;
   history?: readonly WorkshopChatTurn[];
   context: WorkshopContextSnapshot;
+  openRecordSummary?: string;
   customPrompt?: string;
   variables?: Record<string, string | undefined>;
 }): AiChatMessage[] {
@@ -203,15 +206,22 @@ export function buildWorkshopChatMessages(args: {
     ? args.customPrompt.trim()
     : DEFAULT_AI_PROMPTS.workshop_chat;
 
-  const systemPrompt = [
+  const systemParts = [
     interpolateAiTemplate(baseInstructions, varMap),
     "",
     PROTECTED_OUTPUT_CONTRACTS.workshop_chat,
     "",
-    "FORMATO EN CHAT: Cuando devuelvas listados o tablas consultadas con herramientas, NO dibujes tablas Markdown largas dentro del chat; resume los hallazgos en pocas frases y cita las referencias porque la aplicación abre la tabla interactiva en la ventana principal.",
+    "FORMATO EN CHAT: Cuando devuelvas listados o tablas consultadas con herramientas, NO dibujes tablas Markdown largas dentro del chat; resume los hallazgos en pocas frases y cita las referencias porque el usuario puede abrir la tabla interactiva o pulsar cualquier referencia citada desde el chat.",
     "",
     `RESUMEN ACTUAL DEL TALLER: ${summaryLine}`,
-  ].join("\n");
+  ];
+  if (args.openRecordSummary?.trim()) {
+    systemParts.push(
+      "",
+      `REGISTRO ABIERTO EN PANTALLA:\n${args.openRecordSummary.trim()}`,
+    );
+  }
+  const systemPrompt = systemParts.join("\n");
 
   const recentHistory = (args.history ?? [])
     .slice(-6)

@@ -11,13 +11,35 @@ export const ALL_AI_TOOL_MODULES: readonly AiToolModule[] = [
 ];
 
 export const AI_TOOL_MODULE_LABELS: Record<AiToolModule, string> = {
-  equipment: "Equipos y mantenimientos",
+  equipment: "Equipos e intervenciones",
   incidents: "Incidencias",
   requests: "Peticiones de repuestos",
   purchasing: "Compras y recepciones",
-  parts: "Inventario de repuestos",
+  parts: "Catálogo de repuestos",
   manuals: "Manuales técnicos",
 };
+
+export const AI_TOOL_LABELS: Record<string, string> = {
+  get_workshop_stats: "Resumen general",
+  search_equipment: "Equipos",
+  get_equipment_history: "Historial de equipo",
+  search_incidents: "Incidencias",
+  search_spare_parts: "Catálogo de repuestos",
+  search_part_requests: "Peticiones de repuesto",
+  search_purchase_orders: "Órdenes de compra",
+  search_manuals: "Manuales técnicos",
+  search_workshop_memory: "Memoria del taller",
+  search_mailbox: "Buzón de correo",
+  search_movements: "Movimientos",
+};
+
+/**
+ * Devuelve una etiqueta legible en español para el nombre interno de una
+ * herramienta de consulta del asistente IA.
+ */
+export function aiToolLabel(toolName: string): string {
+  return AI_TOOL_LABELS[toolName] ?? toolName;
+}
 
 export type UserModuleCapabilities = Record<AiToolModule, boolean>;
 
@@ -59,7 +81,7 @@ export const AI_WORKSHOP_TOOLS: readonly AiToolDefinition[] = [
     function: {
       name: "get_equipment_history",
       description:
-        "Obtiene la ficha de un equipo concreto, sus registros de mantenimiento preventivo y sus incidencias asociadas.",
+        "Obtiene la ficha de un equipo concreto, sus registros de intervención y sus incidencias asociadas.",
       parameters: {
         type: "object",
         properties: {
@@ -91,6 +113,11 @@ export const AI_WORKSHOP_TOOLS: readonly AiToolDefinition[] = [
             description: "Si es 'true', devuelve únicamente incidencias abiertas o en curso.",
             enum: ["true", "false"],
           },
+          mineOnly: {
+            type: "string",
+            description: "Si es 'true', devuelve únicamente incidencias asignadas al usuario actual.",
+            enum: ["true", "false"],
+          },
         },
       },
     },
@@ -101,7 +128,7 @@ export const AI_WORKSHOP_TOOLS: readonly AiToolDefinition[] = [
     function: {
       name: "search_spare_parts",
       description:
-        "Consulta el inventario de repuestos por código, nombre, categoría o si están bajo stock mínimo.",
+        "Consulta el catálogo de repuestos por código, nombre, categoría o si están bajo stock mínimo.",
       parameters: {
         type: "object",
         properties: {
@@ -130,7 +157,12 @@ export const AI_WORKSHOP_TOOLS: readonly AiToolDefinition[] = [
         properties: {
           query: {
             type: "string",
-            description: "Referencia, solicitante, pieza o equipo.",
+            description: "Referencia, solicitante, repuesto o equipo.",
+          },
+          mineOnly: {
+            type: "string",
+            description: "Si es 'true', devuelve únicamente peticiones creadas por el usuario actual.",
+            enum: ["true", "false"],
           },
         },
       },
@@ -283,4 +315,53 @@ export function isAiRoleAllowed(
     return allowedRoles.includes(roleOrRoles);
   }
   return roleOrRoles.some((role) => allowedRoles.includes(role));
+}
+
+/**
+ * Genera sugerencias de inicio en el chat adaptadas a los permisos reales del
+ * usuario y a la vista activa, evitando mostrar consultas fuera de su alcance.
+ */
+export function buildRoleChatSuggestions(options: {
+  capabilities: UserModuleCapabilities;
+  canViewMailbox?: boolean;
+  requestsOwnOnly?: boolean;
+  activeView?: string;
+}): string[] {
+  const { capabilities, canViewMailbox, requestsOwnOnly, activeView } = options;
+  const viewLower = (activeView ?? "").toLowerCase();
+  const candidates: string[] = [];
+
+  if (capabilities.incidents) {
+    if (viewLower.includes("incidenc")) {
+      candidates.push("¿Qué incidencias tengo asignadas ahora mismo?");
+    } else {
+      candidates.push("¿Qué incidencias abiertas hay en el taller?");
+    }
+  }
+  if (capabilities.requests) {
+    candidates.push(
+      requestsOwnOnly
+        ? "¿En qué estado están mis peticiones de repuesto?"
+        : "¿Qué peticiones de repuesto están pendientes?",
+    );
+  }
+  if (capabilities.parts) {
+    candidates.push("¿Qué repuestos están bajo stock mínimo?");
+  }
+  if (capabilities.equipment) {
+    candidates.push("Muéstrame el historial reciente de un equipo");
+  }
+  if (capabilities.purchasing) {
+    candidates.push("¿Qué órdenes de compra siguen pendientes de recibir?");
+  }
+  if (capabilities.manuals) {
+    candidates.push("¿Qué manuales técnicos tenemos disponibles?");
+  }
+  if (canViewMailbox) {
+    candidates.push("Resume los correos pendientes de mi buzón");
+  }
+  if (candidates.length === 0) {
+    candidates.push("Dame un resumen general del estado del taller");
+  }
+  return candidates.slice(0, 4);
 }

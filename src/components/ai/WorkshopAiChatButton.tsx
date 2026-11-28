@@ -3,9 +3,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import {
   AI_VARIABLE_CATALOG,
+  buildRoleChatSuggestions,
   type WorkshopChatTurn,
 } from "@/lib/ai";
-import { dispatchAiShowTables } from "@/lib/aiBridge";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/workshop";
 import { useAction, useQuery } from "convex/react";
@@ -50,16 +50,15 @@ const CHAT_VARIABLES = AI_VARIABLE_CATALOG.filter(
   (v) => v.scope === "chat" || v.scope === "ambos",
 );
 
-const SUGGESTIONS = [
-  "¿Qué repuestos están bajo mínimo ahora mismo?",
-  "Resume las incidencias abiertas y los equipos afectados",
-  "¿Qué peticiones de repuesto u órdenes de compra están pendientes?",
-  "¿Qué equipos tienen más incidencias registradas?",
-];
+export interface OpenAiRecordContext {
+  kind: "incident" | "request" | "purchaseOrder";
+  id: string;
+}
 
 export interface WorkshopAiChatOptions {
   enabled?: boolean;
   activeView?: string;
+  openRecord?: OpenAiRecordContext | null;
   showDebugTools?: boolean;
 }
 
@@ -76,6 +75,7 @@ const WorkshopAiChatContext = createContext<WorkshopAiChatContextValue | null>(
 function useWorkshopAiChatController({
   enabled = true,
   activeView,
+  openRecord,
   showDebugTools = true,
 }: WorkshopAiChatOptions) {
   const availability = useQuery(api.ai.availability, enabled ? {} : "skip");
@@ -84,6 +84,7 @@ function useWorkshopAiChatController({
   const [open, setOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
   const [debugMode, setDebugMode] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -97,15 +98,44 @@ function useWorkshopAiChatController({
     (availability?.tasks?.workshopChat ?? true);
   const effectiveOpen = chatEnabled && open;
 
+  const suggestions = useMemo(
+    () =>
+      buildRoleChatSuggestions({
+        capabilities: availability?.capabilities ?? {
+          equipment: false,
+          incidents: false,
+          requests: false,
+          purchasing: false,
+          parts: false,
+          manuals: false,
+        },
+        canViewMailbox: availability?.canViewMailbox,
+        requestsOwnOnly: availability?.requestsOwnOnly,
+        activeView,
+      }),
+    [
+      availability?.capabilities,
+      availability?.canViewMailbox,
+      availability?.requestsOwnOnly,
+      activeView,
+    ],
+  );
+
   useEffect(() => {
     if (!effectiveOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      document.getElementById("workshop-ai-input")?.focus();
+    }, 0);
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) {
         setOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [effectiveOpen]);
 
   useEffect(() => {
@@ -149,10 +179,12 @@ function useWorkshopAiChatController({
     const trimmed = (rawText ?? question).trim();
     if (!trimmed || loading) return;
 
-    const history: WorkshopChatTurn[] = entries.map((e) => ({
-      role: e.role,
-      content: e.content,
-    }));
+    const history: WorkshopChatTurn[] = entries
+      .filter((e) => !e.error)
+      .map((e) => ({
+        role: e.role,
+        content: e.content,
+      }));
     nextIdRef.current += 1;
     const userEntry: ChatEntry = {
       id: `u-${nextIdRef.current}`,
@@ -161,6 +193,7 @@ function useWorkshopAiChatController({
     };
 
     setEntries((prev) => [...prev, userEntry]);
+    setConfirmClear(false);
     if (rawText === undefined) {
       setQuestion("");
     }
@@ -172,6 +205,7 @@ function useWorkshopAiChatController({
         question: trimmed,
         history,
         ...(viewContext ? { activeView: viewContext } : {}),
+        ...(openRecord ? { openRecord } : {}),
         ...(showDebugTools && debugMode ? { debug: true } : {}),
       });
       nextIdRef.current += 1;
@@ -185,11 +219,20 @@ function useWorkshopAiChatController({
         debugTrace: result.debugTrace,
       };
       setEntries((prev) => [...prev, assistantEntry]);
-      if (result.tables && result.tables.length > 0) {
-        dispatchAiShowTables(result.tables);
-      }
     } catch (error) {
-      toast.error(getErrorMessage(error));
+      const msg = getErrorMessage(error);
+      toast.error(msg);
+      nextIdRef.current += 1;
+      setEntries((prev) => [
+        ...prev,
+        {
+          id: `e-${nextIdRef.current}`,
+          role: "assistant",
+          content: msg,
+          error: true,
+          retryQuestion: trimmed,
+        },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -206,6 +249,9 @@ function useWorkshopAiChatController({
     setPanelWidth,
     debugMode,
     setDebugMode,
+    confirmClear,
+    setConfirmClear,
+    suggestions,
     question,
     setQuestion,
     loading,
@@ -233,6 +279,9 @@ function WorkshopAiChatDrawer({
     setPanelWidth,
     debugMode,
     setDebugMode,
+    confirmClear,
+    setConfirmClear,
+    suggestions,
     question,
     setQuestion,
     loading,
@@ -308,13 +357,24 @@ function WorkshopAiChatDrawer({
           {entries.length > 0 && (
             <Button
               type="button"
-              variant="ghost"
+              variant={confirmClear ? "destructive" : "ghost"}
               size="sm"
-              className="h-8 px-2 text-xs text-muted-foreground"
-              onClick={() => setEntries([])}
+              className={cn(
+                "h-8 px-2 text-xs",
+                !confirmClear && "text-muted-foreground",
+              )}
+              onClick={() => {
+                if (!confirmClear) {
+                  setConfirmClear(true);
+                  return;
+                }
+                setEntries([]);
+                setConfirmClear(false);
+              }}
+              onBlur={() => setConfirmClear(false)}
             >
               <Trash2 className="mr-1 size-3.5" />
-              Limpiar
+              {confirmClear ? "¿Vaciar?" : "Limpiar"}
             </Button>
           )}
           <Button
@@ -334,8 +394,9 @@ function WorkshopAiChatDrawer({
       <AiChatMessagesList
         entries={entries}
         loading={loading}
-        suggestions={SUGGESTIONS}
+        suggestions={suggestions}
         onSelectSuggestion={(text) => void sendQuestion(text)}
+        onRetry={(text) => void sendQuestion(text)}
         scrollContainerRef={scrollContainerRef}
         messagesEndRef={messagesEndRef}
       />
@@ -411,12 +472,14 @@ function WorkshopAiChatDrawer({
 export function WorkshopAiChatProvider({
   enabled = true,
   activeView,
+  openRecord,
   showDebugTools = false,
   children,
 }: WorkshopAiChatOptions & { children: ReactNode }) {
   const controller = useWorkshopAiChatController({
     enabled,
     activeView,
+    openRecord,
     showDebugTools,
   });
 
