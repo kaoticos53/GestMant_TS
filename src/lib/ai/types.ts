@@ -107,6 +107,13 @@ export interface CatalogModelHint {
   equipmentKind?: string;
 }
 
+export interface ExistingEquipmentHint {
+  id: string;
+  code?: string;
+  name: string;
+  model: string;
+}
+
 export interface EquipmentLabelExtraction {
   brand?: string;
   model?: string;
@@ -118,6 +125,7 @@ export interface EquipmentLabelExtraction {
   alternatives: string[];
   warnings: string[];
   catalogMatch?: CatalogModelHint;
+  existingEquipment?: ExistingEquipmentHint;
 }
 
 export interface IncidentContextItem {

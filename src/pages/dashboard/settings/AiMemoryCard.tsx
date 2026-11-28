@@ -24,7 +24,9 @@ import { getErrorMessage } from "@/lib/workshop";
 export function AiMemoryCard() {
   const stats = useQuery(api.aiMemory.memoryStats, {});
   const facts = useQuery(api.aiMemory.listFacts, {});
-  const jobs = useQuery(api.backgroundJobs.listMine, {}) ?? [];
+  const jobsRaw = useQuery(api.backgroundJobs.listMine, {});
+  const jobs = Array.isArray(jobsRaw) ? jobsRaw : [];
+  const usage = useQuery(api.ai.usageSummary, {});
   const rebuildWorkshop = useMutation(api.aiMemory.startRebuildWorkshopIndex);
   const vectorizePending = useMutation(api.aiMemory.startVectorizePending);
   const saveFact = useMutation(api.aiMemory.saveFact);
@@ -269,6 +271,42 @@ export function AiMemoryCard() {
                 </li>
               ))}
             </ul>
+          )}
+
+          {usage && typeof usage.totalTokens === "number" && (
+            <div className="space-y-2 border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium">
+                  Consumo IA (últimos 30 días)
+                </p>
+                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <span>{usage.totalCalls} llamadas</span>
+                  <span>·</span>
+                  <span>{usage.totalTokens.toLocaleString("es-ES")} tokens</span>
+                  {usage.errorCalls > 0 && (
+                    <>
+                      <span>·</span>
+                      <span className="text-destructive">
+                        {usage.errorCalls} errores
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+              {usage.byTask?.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {usage.byTask.map((item) => (
+                    <Badge
+                      key={item.task}
+                      variant="secondary"
+                      className="text-[11px] font-normal"
+                    >
+                      {item.task}: {item.calls} ({item.totalTokens.toLocaleString("es-ES")} tok)
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {deleteTarget && (

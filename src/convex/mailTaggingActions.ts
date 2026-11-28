@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
-import { callDeepSeekJson } from "./_ai/client";
+import { callDeepSeekJsonWithUsage } from "./_ai/client";
 import { isAiRoleAllowed } from "../lib/ai";
 import {
   DEFAULT_AI_PROMPTS,
@@ -199,7 +199,7 @@ async function executeAutoTagRound(
       remainingAiPending = Math.max(0, remainingForAi.length - batch.length);
       const validIds = new Set(batch.map((c) => c.messageId));
 
-      const rawBatch = await callDeepSeekJson({
+      const batchRes = await callDeepSeekJsonWithUsage({
         baseUrl: aiConfig.baseUrl,
         apiKey: aiConfig.apiKey,
         model: aiConfig.chatModel,
@@ -207,6 +207,15 @@ async function executeAutoTagRound(
         maxTokens: taskCfg.maxTokens,
         temperature: taskCfg.temperature,
       });
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: params.userId,
+        userName: "Autoetiquetado correo",
+        task: "mail_triage",
+        model: aiConfig.chatModel,
+        ...batchRes.usage,
+        ok: true,
+      });
+      const rawBatch = batchRes.content;
 
       const predictions = parseMailTriageBatchResponse(rawBatch, validIds);
       const byId = new Map(predictions.map((p) => [p.messageId, p]));
@@ -239,7 +248,7 @@ async function executeAutoTagRound(
           }
 
           if (bodyText.trim() !== "") {
-            const rawSingle = await callDeepSeekJson({
+            const bodyRes = await callDeepSeekJsonWithUsage({
               baseUrl: aiConfig.baseUrl,
               apiKey: aiConfig.apiKey,
               model: aiConfig.chatModel,
@@ -251,6 +260,15 @@ async function executeAutoTagRound(
               maxTokens: Math.min(600, taskCfg.maxTokens),
               temperature: taskCfg.temperature,
             });
+            await ctx.runMutation(internal.ai.recordAiUsage, {
+              userId: params.userId,
+              userName: "Autoetiquetado correo",
+              task: "mail_triage",
+              model: aiConfig.chatModel,
+              ...bodyRes.usage,
+              ok: true,
+            });
+            const rawSingle = bodyRes.content;
             const bodyPred = parseMailTriageSingleResponse(
               rawSingle,
               candidate.messageId,
@@ -475,7 +493,7 @@ export const analyzeMessageWithBody = action({
     }
 
     const taskCfg = aiConfig.taskParams.mail_triage;
-    const rawSingle = await callDeepSeekJson({
+    const singleRes = await callDeepSeekJsonWithUsage({
       baseUrl: aiConfig.baseUrl,
       apiKey: aiConfig.apiKey,
       model: aiConfig.chatModel,
@@ -487,6 +505,15 @@ export const analyzeMessageWithBody = action({
       maxTokens: Math.min(600, taskCfg.maxTokens),
       temperature: taskCfg.temperature,
     });
+    await ctx.runMutation(internal.ai.recordAiUsage, {
+      userId: context.userId,
+      userName: "Autoetiquetado correo",
+      task: "mail_triage",
+      model: aiConfig.chatModel,
+      ...singleRes.usage,
+      ok: true,
+    });
+    const rawSingle = singleRes.content;
 
     const pred = parseMailTriageSingleResponse(rawSingle, candidate.messageId);
     if (!pred || pred.tags.length === 0) {

@@ -11,6 +11,13 @@ import type {
 const DEEPSEEK_TIMEOUT_MS = 25_000;
 const MAX_TOOL_ROUNDS = 5;
 
+export interface DeepSeekUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  durationMs: number;
+}
+
 export interface DeepSeekCallConfig {
   baseUrl: string;
   apiKey: string;
@@ -100,6 +107,7 @@ async function postChatCompletion(
   finishReason: string | null;
   toolCalls: AiToolCall[];
   durationMs: number;
+  usage: DeepSeekUsage;
 }> {
   const endpoint = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
   const payloadTools = options.tools?.map((t) => ({
@@ -154,6 +162,11 @@ async function postChatCompletion(
 
   const data = (await response.json()) as {
     choices?: DeepSeekChoice[];
+    usage?: {
+      prompt_tokens?: unknown;
+      completion_tokens?: unknown;
+      total_tokens?: unknown;
+    };
   };
   const first = data?.choices?.[0];
   const content = extractTextContent(first?.message?.content);
@@ -165,6 +178,17 @@ async function postChatCompletion(
   const finishReason =
     typeof first?.finish_reason === "string" ? first.finish_reason : null;
   const toolCalls = parseToolCalls(first?.message?.tool_calls);
+  const durationMs = Date.now() - startedAt;
+  const promptTokens =
+    typeof data?.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : 0;
+  const completionTokens =
+    typeof data?.usage?.completion_tokens === "number"
+      ? data.usage.completion_tokens
+      : 0;
+  const totalTokens =
+    typeof data?.usage?.total_tokens === "number"
+      ? data.usage.total_tokens
+      : promptTokens + completionTokens;
 
   return {
     endpoint,
@@ -173,29 +197,47 @@ async function postChatCompletion(
     reasoningContent,
     finishReason,
     toolCalls,
-    durationMs: Date.now() - startedAt,
+    durationMs,
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      durationMs,
+    },
   };
 }
 
 /**
- * Cliente HTTP único para la API compatible OpenAI de DeepSeek (texto y visión).
- * Nunca expone la clave API ni el cuerpo completo de errores internos.
+ * Variante con desglose de uso de tokens para registrar consumo y coste.
  */
-export async function callDeepSeekJson(
+export async function callDeepSeekJsonWithUsage(
   config: DeepSeekCallConfig,
-): Promise<string> {
+): Promise<{ content: string; usage: DeepSeekUsage }> {
   const firstAttempt = await postChatCompletion(config, {
     withJsonFormat: true,
   });
   if (firstAttempt.content !== "") {
-    return firstAttempt.content;
+    return { content: firstAttempt.content, usage: firstAttempt.usage };
   }
 
   const fallbackAttempt = await postChatCompletion(config, {
     withJsonFormat: false,
   });
   if (fallbackAttempt.content !== "") {
-    return fallbackAttempt.content;
+    return {
+      content: fallbackAttempt.content,
+      usage: {
+        promptTokens:
+          firstAttempt.usage.promptTokens + fallbackAttempt.usage.promptTokens,
+        completionTokens:
+          firstAttempt.usage.completionTokens +
+          fallbackAttempt.usage.completionTokens,
+        totalTokens:
+          firstAttempt.usage.totalTokens + fallbackAttempt.usage.totalTokens,
+        durationMs:
+          firstAttempt.usage.durationMs + fallbackAttempt.usage.durationMs,
+      },
+    };
   }
 
   const reasonSuffix = fallbackAttempt.finishReason
@@ -207,6 +249,17 @@ export async function callDeepSeekJson(
 }
 
 /**
+ * Cliente HTTP único para la API compatible OpenAI de DeepSeek (texto y visión).
+ * Nunca expone la clave API ni el cuerpo completo de errores internos.
+ */
+export async function callDeepSeekJson(
+  config: DeepSeekCallConfig,
+): Promise<string> {
+  const { content } = await callDeepSeekJsonWithUsage(config);
+  return content;
+}
+
+/**
  * Ejecuta un bucle de Tool Calling de hasta MAX_TOOL_ROUNDS rondas contra DeepSeek.
  */
 export async function callDeepSeekWithTools(
@@ -214,12 +267,19 @@ export async function callDeepSeekWithTools(
 ): Promise<{
   content: string;
   usedTools: string[];
+  usage: DeepSeekUsage;
   debugTrace?: AiDebugTraceEntry[];
 }> {
   const conversation: AiChatMessage[] = [...config.messages];
   const usedTools: string[] = [];
   const debugTrace: AiDebugTraceEntry[] = [];
   const toolNames = config.tools.map((t) => t.function.name);
+  const totalUsage: DeepSeekUsage = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    durationMs: 0,
+  };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const sentMessages = config.collectDebug ? [...conversation] : [];
@@ -230,6 +290,10 @@ export async function callDeepSeekWithTools(
         tools: config.tools,
       },
     );
+    totalUsage.promptTokens += res.usage.promptTokens;
+    totalUsage.completionTokens += res.usage.completionTokens;
+    totalUsage.totalTokens += res.usage.totalTokens;
+    totalUsage.durationMs += res.usage.durationMs;
 
     const toolTraces: AiDebugToolTrace[] = [];
 
@@ -307,18 +371,24 @@ export async function callDeepSeekWithTools(
       return {
         content: res.content,
         usedTools,
+        usage: totalUsage,
         ...(config.collectDebug ? { debugTrace } : {}),
       };
     }
   }
 
-  const finalContent = await callDeepSeekJson({
+  const finalRes = await callDeepSeekJsonWithUsage({
     ...config,
     messages: conversation,
   });
+  totalUsage.promptTokens += finalRes.usage.promptTokens;
+  totalUsage.completionTokens += finalRes.usage.completionTokens;
+  totalUsage.totalTokens += finalRes.usage.totalTokens;
+  totalUsage.durationMs += finalRes.usage.durationMs;
   return {
-    content: finalContent,
+    content: finalRes.content,
     usedTools,
+    usage: totalUsage,
     ...(config.collectDebug ? { debugTrace } : {}),
   };
 }

@@ -13,6 +13,7 @@ import { fetchEmbeddingVector } from "./_ai/embeddings";
 import { createOrReuseJob } from "./backgroundJobs";
 import { JOB_STATUS, isCancelledJobStatus } from "../lib/backgroundJobs";
 import { AI_EMBEDDING_DIMENSIONS } from "../lib/ai/limits";
+import { richDocToPlainText } from "../lib/richDoc";
 import {
   formatEquipmentChunk,
   formatEquipmentMovementChunk,
@@ -194,7 +195,10 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
         equipmentKind: inc.equipmentKind,
         model: inc.model,
         serialNumber: inc.serialNumber,
-        description: inc.description,
+        description: richDocToPlainText(inc.description),
+        resolution: inc.resolvedNote
+          ? richDocToPlainText(inc.resolvedNote)
+          : undefined,
       }),
     );
   }
@@ -236,7 +240,7 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
       scope: "shared",
       module: "manuals",
       entityId: manual._id,
-      reference: manual._id,
+      reference: manual.title,
       title: manual.title,
       compactText: `[Manual | ${manual.type}] ${manual.title}${manual.brand ? ` · ${manual.brand}` : ""}${manual.model ? ` ${manual.model}` : ""}`,
       tags: [manual.type, manual.brand ?? ""].filter(Boolean),
@@ -387,6 +391,7 @@ async function executeMailboxRebuild(
     ctx.db
       .query("mailHeaders")
       .withIndex("by_account", (q) => q.eq("accountId", account._id))
+      .order("desc")
       .take(400),
   ]);
 
@@ -485,6 +490,9 @@ export const searchMemory = internalQuery({
   },
   handler: async (ctx, args) => {
     const allowed = new Set(args.allowedModules as AiMemoryModule[]);
+    if (allowed.has("parts") || allowed.has("equipment")) {
+      allowed.add("movements");
+    }
     const limit = Math.min(12, Math.max(1, args.limit ?? 8));
 
     const ftsWorkshop = await ctx.db
@@ -510,7 +518,11 @@ export const searchMemory = internalQuery({
 
     // BM25 + sinónimos sobre un muestreo reciente para capturar sinónimos que FTS literal no vea
     const recentWorkshop = (
-      await ctx.db.query("aiKnowledgeChunks").order("desc").take(250)
+      await ctx.db
+        .query("aiKnowledgeChunks")
+        .withIndex("by_updatedAt")
+        .order("desc")
+        .take(250)
     ).filter(
       (c) =>
         (c.scope === "shared" && allowed.has(c.module)) ||

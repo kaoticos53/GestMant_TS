@@ -1488,6 +1488,28 @@ const schema = defineSchema({
     .index("by_user", ["userId"])
     .index("by_windowStart", ["windowStart"]),
 
+  // Registro detallado de consumo y errores de IA para gobierno y costes.
+  aiUsageLog: defineTable({
+    userId: v.optional(v.id("users")),
+    userName: v.string(),
+    task: v.union(
+      v.literal("workshop_chat"),
+      v.literal("incident_qa"),
+      v.literal("label_scanner"),
+      v.literal("mail_triage"),
+    ),
+    model: v.string(),
+    promptTokens: v.number(),
+    completionTokens: v.number(),
+    totalTokens: v.number(),
+    durationMs: v.number(),
+    ok: v.boolean(),
+    errorMessage: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_createdAt", ["createdAt"])
+    .index("by_user_createdAt", ["userId", "createdAt"]),
+
   // Libro mayor de movimientos de stock de repuestos.
   stockMovements: defineTable({
     sparePartId: v.id("spareParts"),
@@ -2004,6 +2026,7 @@ const schema = defineSchema({
   })
     .index("by_entity", ["module", "entityId"])
     .index("by_owner", ["ownerUserId", "module"])
+    .index("by_updatedAt", ["updatedAt"])
     .searchIndex("search_text", {
       searchField: "compactText",
       filterFields: ["scope", "module", "ownerUserId"],

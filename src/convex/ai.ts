@@ -41,7 +41,10 @@ import {
   type ActionCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { callDeepSeekJson, callDeepSeekWithTools } from "./_ai/client";
+import {
+  callDeepSeekJsonWithUsage,
+  callDeepSeekWithTools,
+} from "./_ai/client";
 import { decryptSecret } from "./_auth/secretCrypto";
 import { grantsForRoles } from "./permissions";
 
@@ -281,13 +284,132 @@ export const labelCatalogContext = internalQuery({
       if (m.brand?.trim()) brandSet.add(m.brand.trim());
     }
 
-    return {
+  return {
       models: models.map((m) => ({
         model: m.model,
         ...(m.brand ? { brand: m.brand } : {}),
         ...(m.name ? { equipmentKind: m.name } : {}),
       })),
       knownBrands: [...brandSet],
+    };
+  },
+});
+
+export const findEquipmentBySerial = internalQuery({
+  args: { serialNumber: v.string() },
+  handler: async (ctx, args) => {
+    const needle = args.serialNumber.trim().toLowerCase();
+    if (!needle) return null;
+    const all = await ctx.db.query("equipment").collect();
+    const match = all.find(
+      (eq) => (eq.serialNumber ?? "").trim().toLowerCase() === needle,
+    );
+    if (!match) return null;
+    return {
+      id: String(match._id),
+      ...(match.code ? { code: match.code } : {}),
+      name: match.name,
+      model: match.model,
+    };
+  },
+});
+
+export const recordAiUsage = internalMutation({
+  args: {
+    userId: v.optional(v.id("users")),
+    userName: v.string(),
+    task: v.union(
+      v.literal("workshop_chat"),
+      v.literal("incident_qa"),
+      v.literal("label_scanner"),
+      v.literal("mail_triage"),
+    ),
+    model: v.string(),
+    promptTokens: v.number(),
+    completionTokens: v.number(),
+    totalTokens: v.number(),
+    durationMs: v.number(),
+    ok: v.boolean(),
+    errorMessage: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("aiUsageLog", {
+      ...args,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+export const usageSummary = query({
+  args: {},
+  handler: async (ctx) => {
+    const member = await activeMemberDoc(ctx);
+    if (!member || !isAdminUser(member)) {
+      return null;
+    }
+    const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const rows = await ctx.db
+      .query("aiUsageLog")
+      .withIndex("by_createdAt", (q) => q.gte("createdAt", since))
+      .order("desc")
+      .take(1000);
+
+    let totalCalls = 0;
+    let errorCalls = 0;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let totalTokens = 0;
+
+    const byTask = new Map<
+      string,
+      { task: string; calls: number; errors: number; totalTokens: number }
+    >();
+    const byUser = new Map<
+      string,
+      { userName: string; calls: number; errors: number; totalTokens: number }
+    >();
+
+    for (const row of rows) {
+      totalCalls += 1;
+      if (!row.ok) errorCalls += 1;
+      promptTokens += row.promptTokens;
+      completionTokens += row.completionTokens;
+      totalTokens += row.totalTokens;
+
+      const t = byTask.get(row.task) ?? {
+        task: row.task,
+        calls: 0,
+        errors: 0,
+        totalTokens: 0,
+      };
+      t.calls += 1;
+      if (!row.ok) t.errors += 1;
+      t.totalTokens += row.totalTokens;
+      byTask.set(row.task, t);
+
+      const uKey = row.userId ? String(row.userId) : row.userName;
+      const u = byUser.get(uKey) ?? {
+        userName: row.userName,
+        calls: 0,
+        errors: 0,
+        totalTokens: 0,
+      };
+      u.calls += 1;
+      if (!row.ok) u.errors += 1;
+      u.totalTokens += row.totalTokens;
+      byUser.set(uKey, u);
+    }
+
+    return {
+      totalCalls,
+      errorCalls,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      byTask: [...byTask.values()].sort((a, b) => b.totalTokens - a.totalTokens),
+      byUser: [...byUser.values()]
+        .sort((a, b) => b.totalTokens - a.totalTokens)
+        .slice(0, 8),
     };
   },
 });
@@ -375,14 +497,41 @@ export const extractEquipmentLabel = action({
       },
     });
 
-    const raw = await callDeepSeekJson({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.visionModel,
-      messages,
-      maxTokens: taskCfg.maxTokens,
-      temperature: taskCfg.temperature,
-    });
+    let raw: string;
+    try {
+      const res = await callDeepSeekJsonWithUsage({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        model: config.visionModel,
+        messages,
+        maxTokens: taskCfg.maxTokens,
+        temperature: taskCfg.temperature,
+      });
+      raw = res.content;
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "label_scanner",
+        model: config.visionModel,
+        ...res.usage,
+        ok: true,
+      });
+    } catch (error) {
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "label_scanner",
+        model: config.visionModel,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        durationMs: 0,
+        ok: false,
+        errorMessage:
+          error instanceof Error ? error.message.slice(0, 200) : String(error),
+      });
+      throw error;
+    }
 
     const parsed = parseEquipmentLabelResponse(raw);
     if (!parsed.ok) {
@@ -393,9 +542,15 @@ export const extractEquipmentLabel = action({
       parsed.value,
       catalog.models,
     );
+    const existingEquipment = parsed.value.serialNumber
+      ? ((await ctx.runQuery(internal.ai.findEquipmentBySerial, {
+          serialNumber: parsed.value.serialNumber,
+        })) ?? undefined)
+      : undefined;
     return {
       ...parsed.value,
       ...(catalogMatch ? { catalogMatch } : {}),
+      ...(existingEquipment ? { existingEquipment } : {}),
     };
   },
 });
@@ -451,20 +606,116 @@ export const askIncidents = action({
       },
     });
 
-    const raw = await callDeepSeekJson({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.chatModel,
-      messages,
-      maxTokens: taskCfg.maxTokens,
-      temperature: taskCfg.temperature,
-    });
+    let raw: string;
+    try {
+      const res = await callDeepSeekJsonWithUsage({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        model: config.chatModel,
+        messages,
+        maxTokens: taskCfg.maxTokens,
+        temperature: taskCfg.temperature,
+      });
+      raw = res.content;
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "incident_qa",
+        model: config.chatModel,
+        ...res.usage,
+        ok: true,
+      });
+    } catch (error) {
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "incident_qa",
+        model: config.chatModel,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        durationMs: 0,
+        ok: false,
+        errorMessage:
+          error instanceof Error ? error.message.slice(0, 200) : String(error),
+      });
+      throw error;
+    }
 
     const parsed = parseIncidentQaResponse(raw, validRefs);
     if (!parsed.ok) {
       throw new ConvexError(parsed.error);
     }
     return parsed.value;
+  },
+});
+
+/**
+ * Snapshot ligero de contadores + referencias válidas del taller para el chat.
+ * Evita proyectar descripciones o líneas completas de las 5 tablas.
+ */
+export const workshopChatContext = internalQuery({
+  args: {},
+  handler: async (
+    ctx,
+  ): Promise<{
+    counts: WorkshopContextSnapshot["counts"];
+    validRefs: string[];
+  }> => {
+    const [
+      allEquipment,
+      allIncidents,
+      allSpareParts,
+      allRequests,
+      allOrders,
+    ] = await Promise.all([
+      ctx.db.query("equipment").collect(),
+      ctx.db.query("incidents").withIndex("by_createdAt").order("desc").collect(),
+      ctx.db.query("spareParts").collect(),
+      ctx.db.query("partRequests").order("desc").collect(),
+      ctx.db.query("purchaseOrders").withIndex("by_orderedAt").order("desc").collect(),
+    ]);
+
+    let incidentsCount = 0;
+    let openIncidentsCount = 0;
+    const validRefs: string[] = [];
+
+    for (const eq of allEquipment) {
+      if (eq.code) validRefs.push(eq.code);
+    }
+    for (const inc of allIncidents) {
+      if (inc.deletedAt !== undefined) continue;
+      incidentsCount += 1;
+      if (!isClosedIncident(inc.status)) openIncidentsCount += 1;
+      validRefs.push(inc.reference);
+    }
+    let lowStockPartsCount = 0;
+    for (const sp of allSpareParts) {
+      if (sp.stock <= sp.minStock) lowStockPartsCount += 1;
+      validRefs.push(sp.code);
+    }
+    let requestsCount = 0;
+    for (const req of allRequests) {
+      if (req.deletedAt !== undefined) continue;
+      requestsCount += 1;
+      validRefs.push(req.reference);
+    }
+    for (const po of allOrders) {
+      validRefs.push(po.reference);
+    }
+
+    return {
+      counts: {
+        equipment: allEquipment.length,
+        incidents: incidentsCount,
+        openIncidents: openIncidentsCount,
+        spareParts: allSpareParts.length,
+        lowStockParts: lowStockPartsCount,
+        partRequests: requestsCount,
+        purchaseOrders: allOrders.length,
+      },
+      validRefs,
+    };
   },
 });
 
@@ -740,15 +991,16 @@ export const askWorkshop = action({
       limit: config.rateLimitPerHour,
     });
 
-    const context = await ctx.runQuery(internal.ai.workshopContext, {});
-    const validRefs = new Set<string>();
-    for (const eq of context.equipment) {
-      if (eq.code) validRefs.add(eq.code);
-    }
-    for (const inc of context.incidents) validRefs.add(inc.reference);
-    for (const sp of context.spareParts) validRefs.add(sp.code);
-    for (const req of context.partRequests) validRefs.add(req.reference);
-    for (const po of context.purchaseOrders) validRefs.add(po.reference);
+    const chatCtx = await ctx.runQuery(internal.ai.workshopChatContext, {});
+    const validRefs = new Set<string>(chatCtx.validRefs);
+    const context: WorkshopContextSnapshot = {
+      counts: chatCtx.counts,
+      equipment: [],
+      incidents: [],
+      spareParts: [],
+      partRequests: [],
+      purchaseOrders: [],
+    };
 
     const allowedTools = resolveAllowedAiTools(
       config.enabledModules,
@@ -791,33 +1043,64 @@ export const askWorkshop = action({
 
     const collectDebug = args.debug === true && member.isAdmin;
     const collectedTables: AiResultTable[] = [];
-    const { content, usedTools, debugTrace } = await callDeepSeekWithTools({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.chatModel,
-      messages,
-      maxTokens: taskCfg.maxTokens,
-      temperature: taskCfg.temperature,
-      tools: allowedTools,
-      collectDebug,
-      executeTool: (name, rawArgs) =>
-        dispatchWorkshopTool(
-          ctx,
-          name,
-          rawArgs,
-          allowedToolNames,
-          {
-            userId: member.userId,
-            allowedModules: allowedModuleList,
-            canViewMailbox: member.canViewMailbox,
-            canParts: member.capabilities.parts,
-            canEquipment: member.capabilities.equipment,
-            canIncidents: member.capabilities.incidents,
-            requestsOwnOnly: member.requestsOwnOnly,
-          },
-          collectedTables,
-        ),
-    });
+    let content: string;
+    let usedTools: string[];
+    let debugTrace: Awaited<ReturnType<typeof callDeepSeekWithTools>>["debugTrace"];
+    try {
+      const res = await callDeepSeekWithTools({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        model: config.chatModel,
+        messages,
+        maxTokens: taskCfg.maxTokens,
+        temperature: taskCfg.temperature,
+        tools: allowedTools,
+        collectDebug,
+        executeTool: (name, rawArgs) =>
+          dispatchWorkshopTool(
+            ctx,
+            name,
+            rawArgs,
+            allowedToolNames,
+            {
+              userId: member.userId,
+              allowedModules: allowedModuleList,
+              canViewMailbox: member.canViewMailbox,
+              canParts: member.capabilities.parts,
+              canEquipment: member.capabilities.equipment,
+              canIncidents: member.capabilities.incidents,
+              requestsOwnOnly: member.requestsOwnOnly,
+            },
+            collectedTables,
+          ),
+      });
+      content = res.content;
+      usedTools = res.usedTools;
+      debugTrace = res.debugTrace;
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "workshop_chat",
+        model: config.chatModel,
+        ...res.usage,
+        ok: true,
+      });
+    } catch (error) {
+      await ctx.runMutation(internal.ai.recordAiUsage, {
+        userId: member.userId,
+        userName: member.name,
+        task: "workshop_chat",
+        model: config.chatModel,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        durationMs: 0,
+        ok: false,
+        errorMessage:
+          error instanceof Error ? error.message.slice(0, 200) : String(error),
+      });
+      throw error;
+    }
 
     const parsed = parseWorkshopQaResponse(content, validRefs);
     if (!parsed.ok) {

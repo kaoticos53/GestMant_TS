@@ -86,7 +86,7 @@ export function useEquipmentLabelScanner({
 
   const canScan = Boolean(
     isAuthenticated &&
-      (availability?.tasks?.labelScanner ?? availability?.available),
+    (availability?.tasks?.labelScanner ?? availability?.available),
   );
 
   const openPicker = useCallback(() => {
@@ -114,7 +114,7 @@ export function useEquipmentLabelScanner({
         setExtraction(result);
         setDraft(initialApplied);
 
-        if (isMobile) {
+        if (isMobile && result.confidence !== "low" && !result.existingEquipment) {
           onApply(initialApplied);
           setBannerOpen(true);
           setReviewOpen(false);
