@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import { callDeepSeekJson } from "./_ai/client";
+import { isAiRoleAllowed } from "../lib/ai";
 import {
   DEFAULT_AI_PROMPTS,
   PROTECTED_OUTPUT_CONTRACTS,
@@ -77,7 +78,7 @@ function buildSingleBodyMessages(
       : candidate.fromAddress,
     subject: candidate.subject,
     hasAttachments: candidate.hasAttachments,
-    bodyExcerpt: bodyText.slice(0, MAX_BODY_CHARS),
+    bodyExcerpt: safeSlice(bodyText, MAX_BODY_CHARS),
   };
 
   return [
@@ -90,6 +91,7 @@ function buildSingleBodyMessages(
 }
 
 const MAX_BG_ROUNDS = 20;
+const MAX_CRON_ACCOUNTS = 20;
 
 interface AutoTagRoundResult {
   processed: number;
@@ -106,6 +108,8 @@ async function executeAutoTagRound(
     folderRemoteId?: string;
     limit?: number;
     allowBodyFetch: boolean;
+    allowSilentSkip?: boolean;
+    meterUsage?: boolean;
   },
 ): Promise<AutoTagRoundResult> {
   const context = await ctx.runQuery(internal.mailTagging.triageContext, {
@@ -163,15 +167,33 @@ async function executeAutoTagRound(
 
   if (remainingForAi.length > 0) {
     const aiConfig = await ctx.runQuery(internal.aiSettings.resolved, {});
-    if (!aiConfig.enabled || aiConfig.apiKey.trim() === "") {
-      if (itemsToSave.length === 0) {
+    const roleAllowed = isAiRoleAllowed(
+      context.userRoles,
+      aiConfig.allowedRoles,
+    );
+    const taskAllowed = aiConfig.tasks.mailTriage !== false;
+    if (
+      !aiConfig.enabled ||
+      aiConfig.apiKey.trim() === "" ||
+      !roleAllowed ||
+      !taskAllowed
+    ) {
+      if (itemsToSave.length === 0 && !params.allowSilentSkip) {
         throw new ConvexError(
           aiConfig.decryptionFailed
             ? "La clave API de DeepSeek guardada no se puede descifrar con la clave actual del servidor. Vuelve a guardarla en Ajustes → IA."
-            : "Activa y configura DeepSeek en Ajustes → IA para clasificar los correos que no coinciden con reglas rápidas.",
+            : !roleAllowed || !taskAllowed
+              ? "El autoetiquetado IA de correo no está habilitado para tu usuario."
+              : "Activa y configura DeepSeek en Ajustes → IA para clasificar los correos que no coinciden con reglas rápidas.",
         );
       }
     } else {
+      if (params.meterUsage !== false) {
+        await ctx.runMutation(internal.ai.admitUserUsage, {
+          userId: context.userId,
+          limit: aiConfig.rateLimitPerHour,
+        });
+      }
       const taskCfg = aiConfig.taskParams.mail_triage;
       const batch = remainingForAi.slice(0, MAX_BATCH_HEADERS);
       remainingAiPending = Math.max(0, remainingForAi.length - batch.length);
@@ -384,20 +406,25 @@ export const autoTagPendingAccounts = internalAction({
   args: {},
   handler: async (ctx): Promise<{ accounts: number; tagged: number }> => {
     const aiConfig = await ctx.runQuery(internal.aiSettings.resolved, {});
-    if (!aiConfig.enabled || aiConfig.apiKey.trim() === "") {
+    if (
+      !aiConfig.enabled ||
+      aiConfig.apiKey.trim() === "" ||
+      aiConfig.tasks.mailTriage === false
+    ) {
       return { accounts: 0, tagged: 0 };
     }
-    const accounts = await ctx.runQuery(
-      internal.mailTagging.activeAccountsForAutoTag,
-      {},
-    );
+    const accounts = (
+      await ctx.runQuery(internal.mailTagging.activeAccountsForAutoTag, {})
+    ).slice(0, MAX_CRON_ACCOUNTS);
     let tagged = 0;
     for (const acc of accounts) {
       try {
         const res = await executeAutoTagRound(ctx, {
           userId: acc.userId,
-          limit: 60,
+          limit: 40,
           allowBodyFetch: false,
+          allowSilentSkip: true,
+          meterUsage: false,
         });
         tagged += res.processed;
       } catch {
@@ -421,13 +448,23 @@ export const analyzeMessageWithBody = action({
     }
 
     const aiConfig = await ctx.runQuery(internal.aiSettings.resolved, {});
-    if (!aiConfig.enabled || aiConfig.apiKey.trim() === "") {
+    if (
+      !aiConfig.enabled ||
+      aiConfig.apiKey.trim() === "" ||
+      aiConfig.tasks.mailTriage === false ||
+      !isAiRoleAllowed(context.userRoles, aiConfig.allowedRoles)
+    ) {
       throw new ConvexError(
         aiConfig.decryptionFailed
           ? "La clave API de DeepSeek guardada no se puede descifrar con la clave actual del servidor. Vuelve a guardarla en Ajustes → IA."
-          : "Activa y configura DeepSeek en Ajustes → IA para analizar el mensaje.",
+          : "El autoetiquetado IA de correo no está habilitado para tu usuario o falta configurar DeepSeek en Ajustes → IA.",
       );
     }
+
+    await ctx.runMutation(internal.ai.admitUserUsage, {
+      userId: context.userId,
+      limit: aiConfig.rateLimitPerHour,
+    });
 
     let bodyText = context.cachedBodies[candidate.messageId] ?? "";
     if (!bodyText && candidate.bodyState !== "tooLarge") {

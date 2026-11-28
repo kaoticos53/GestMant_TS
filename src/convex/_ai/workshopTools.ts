@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { isClosedIncident } from "../../lib/incidentFlow";
 import { richDocToPlainText } from "../../lib/richDoc";
+import { truncateWithEllipsis } from "../../lib/text";
 import { internalQuery } from "../_generated/server";
 
 const MAX_TOOL_RESULTS = 25;
@@ -73,8 +74,14 @@ export const queryEquipment = internalQuery({
 });
 
 export const queryEquipmentHistory = internalQuery({
-  args: { codeOrModel: v.string() },
+  args: {
+    codeOrModel: v.string(),
+    canIncidents: v.optional(v.boolean()),
+    canParts: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
+    const canIncidents = args.canIncidents === true;
+    const canParts = args.canParts === true;
     const needle = args.codeOrModel.trim().toLowerCase();
     const allEquipment = await ctx.db.query("equipment").collect();
     const target =
@@ -92,8 +99,12 @@ export const queryEquipmentHistory = internalQuery({
             .withIndex("by_equipment", (q) => q.eq("equipmentId", target._id))
             .collect()
         : Promise.resolve([]),
-      ctx.db.query("incidents").withIndex("by_createdAt").order("desc").collect(),
-      target ? ctx.db.query("spareParts").collect() : Promise.resolve([]),
+      canIncidents
+        ? ctx.db.query("incidents").withIndex("by_createdAt").order("desc").collect()
+        : Promise.resolve([]),
+      target && canParts
+        ? ctx.db.query("spareParts").collect()
+        : Promise.resolve([]),
       target
         ? ctx.db
             .query("equipmentMovements")
@@ -103,45 +114,48 @@ export const queryEquipmentHistory = internalQuery({
         : Promise.resolve([]),
     ]);
 
-    const compatibleParts = target
-      ? spareParts
-          .filter(
-            (sp) =>
-              sp.compatibleWith?.includes(target._id) ||
-              (target.modelId !== undefined &&
-                sp.compatibleModels?.includes(target.modelId)),
-          )
+    const compatibleParts =
+      target && canParts
+        ? spareParts
+            .filter(
+              (sp) =>
+                sp.compatibleWith?.includes(target._id) ||
+                (target.modelId !== undefined &&
+                  sp.compatibleModels?.includes(target.modelId)),
+            )
+            .slice(0, 20)
+            .map((sp) => ({
+              code: sp.code,
+              name: sp.name,
+              stock: sp.stock,
+              minStock: sp.minStock,
+              unit: sp.unit,
+            }))
+        : [];
+
+    const relatedIncidents = canIncidents
+      ? incidents
+          .filter((inc) => {
+            if (inc.deletedAt !== undefined) return false;
+            if (target && inc.equipmentId === target._id) return true;
+            return matchesQuery(
+              [inc.model, inc.serialNumber, inc.description],
+              args.codeOrModel,
+            );
+          })
           .slice(0, 20)
-          .map((sp) => ({
-            code: sp.code,
-            name: sp.name,
-            stock: sp.stock,
-            minStock: sp.minStock,
-            unit: sp.unit,
+          .map((inc) => ({
+            reference: inc.reference,
+            status: inc.status,
+            reportedAt: new Date(inc.reportedAt).toISOString().slice(0, 10),
+            model: inc.model ?? null,
+            serialNumber: inc.serialNumber ?? null,
+            description: truncateWithEllipsis(richDocToPlainText(inc.description), 200),
+            resolvedNote: inc.resolvedNote
+              ? truncateWithEllipsis(richDocToPlainText(inc.resolvedNote), 160)
+              : null,
           }))
       : [];
-
-    const relatedIncidents = incidents
-      .filter((inc) => {
-        if (inc.deletedAt !== undefined) return false;
-        if (target && inc.equipmentId === target._id) return true;
-        return matchesQuery(
-          [inc.model, inc.serialNumber, inc.description],
-          args.codeOrModel,
-        );
-      })
-      .slice(0, 20)
-      .map((inc) => ({
-        reference: inc.reference,
-        status: inc.status,
-        reportedAt: new Date(inc.reportedAt).toISOString().slice(0, 10),
-        model: inc.model ?? null,
-        serialNumber: inc.serialNumber ?? null,
-        description: richDocToPlainText(inc.description).slice(0, 200),
-        resolvedNote: inc.resolvedNote
-          ? richDocToPlainText(inc.resolvedNote).slice(0, 160)
-          : null,
-      }));
 
     return {
       equipment: target
@@ -160,7 +174,7 @@ export const queryEquipmentHistory = internalQuery({
         performedAt: new Date(m.performedAt).toISOString().slice(0, 10),
         technician: m.technician ?? null,
         description: m.description
-          ? richDocToPlainText(m.description).slice(0, 160)
+          ? truncateWithEllipsis(richDocToPlainText(m.description), 160)
           : null,
       })),
       incidents: relatedIncidents,
@@ -211,9 +225,9 @@ export const queryIncidents = internalQuery({
         reportedAt: new Date(inc.reportedAt).toISOString().slice(0, 10),
         model: inc.model ?? null,
         serialNumber: inc.serialNumber ?? null,
-        description: richDocToPlainText(inc.description).slice(0, 200),
+        description: truncateWithEllipsis(richDocToPlainText(inc.description), 200),
         resolvedNote: inc.resolvedNote
-          ? richDocToPlainText(inc.resolvedNote).slice(0, 150)
+          ? truncateWithEllipsis(richDocToPlainText(inc.resolvedNote), 150)
           : null,
       }));
   },
@@ -290,13 +304,19 @@ export const querySpareParts = internalQuery({
 });
 
 export const queryPartRequests = internalQuery({
-  args: { query: v.optional(v.string()) },
+  args: {
+    query: v.optional(v.string()),
+    requesterId: v.optional(v.id("users")),
+  },
   handler: async (ctx, args) => {
     const rows = await ctx.db.query("partRequests").order("desc").collect();
     const q = args.query ?? "";
     return rows
       .filter((req) => {
         if (req.deletedAt !== undefined) return false;
+        if (args.requesterId && req.requesterId !== args.requesterId) {
+          return false;
+        }
         const lineText = req.lines.map((l) => l.name).join(" ");
         return matchesQuery(
           [req.reference, req.status, req.requesterName, req.equipment, lineText],
@@ -362,7 +382,7 @@ export const queryManuals = internalQuery({
         type: m.type,
         brand: m.brand ?? null,
         model: m.model ?? null,
-        notes: m.notes ? richDocToPlainText(m.notes).slice(0, 160) : null,
+        notes: m.notes ? truncateWithEllipsis(richDocToPlainText(m.notes), 160) : null,
       }));
   },
 });
@@ -404,7 +424,7 @@ export const queryMailbox = internalQuery({
         date: new Date(h.date).toISOString().slice(0, 10),
         from: h.fromName ? `${h.fromName} <${h.fromAddress}>` : h.fromAddress,
         subject: h.subject,
-        snippet: h.snippet.slice(0, 180),
+        snippet: truncateWithEllipsis(h.snippet, 180),
         tags: h.tags ?? [],
         hasAttachments: h.hasAttachments,
       }));

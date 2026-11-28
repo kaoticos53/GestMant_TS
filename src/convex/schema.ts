@@ -1434,6 +1434,7 @@ const schema = defineSchema({
         labelScanner: v.boolean(),
         incidentQa: v.boolean(),
         workshopChat: v.boolean(),
+        mailTriage: v.optional(v.boolean()),
       }),
     ),
     rateLimitPerHour: v.optional(v.number()),

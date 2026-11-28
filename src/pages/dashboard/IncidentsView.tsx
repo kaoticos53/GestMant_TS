@@ -87,7 +87,9 @@ export function IncidentsView({
         onPriorityChange={state.setPriority}
         onOpenReports={() => state.setReportsOpen(true)}
         onOpenAiAssistant={
-          aiAvailability?.available ? () => setAiOpen(true) : undefined
+          (aiAvailability?.tasks?.incidentQa ?? aiAvailability?.available)
+            ? () => setAiOpen(true)
+            : undefined
         }
       />
 

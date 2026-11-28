@@ -1,3 +1,4 @@
+import type { Capability } from "../permissions";
 import type { AiToolDefinition, AiToolModule } from "./types";
 
 export const ALL_AI_TOOL_MODULES: readonly AiToolModule[] = [
@@ -245,4 +246,41 @@ export function resolveAllowedAiTools(
     if (tool.module === "core") return true;
     return enabledSet.has(tool.module) && capabilities[tool.module];
   });
+}
+
+/**
+ * Deriva los módulos consultables por el asistente IA a partir de las
+ * capacidades reales del usuario.
+ *
+ * `lookupEquipment` y `lookupCatalog` solo sirven para autocompletar al crear
+ * una incidencia o una petición, nunca para abrir el inventario completo.
+ * `createRequests` sin `viewRequests`/`decideRequests` se acota en el
+ * servidor a las peticiones creadas por el propio usuario.
+ */
+export function aiCapabilitiesFromGrants(
+  grants: Record<Capability, boolean>,
+): UserModuleCapabilities {
+  return {
+    equipment: Boolean(grants.viewEquipment || grants.manageEquipment),
+    incidents: Boolean(grants.viewIncidents || grants.manageIncidents),
+    requests: Boolean(
+      grants.viewRequests || grants.decideRequests || grants.createRequests,
+    ),
+    purchasing: Boolean(grants.viewPurchasing || grants.managePurchasing),
+    parts: Boolean(grants.viewInventory || grants.manageInventory),
+    manuals: Boolean(grants.viewManuals || grants.manageManuals),
+  };
+}
+
+/** Comprueba si al menos uno de los roles del usuario está autorizado en Ajustes → IA. */
+export function isAiRoleAllowed(
+  roleOrRoles: string | readonly string[] | undefined,
+  allowedRoles: readonly string[],
+): boolean {
+  if (allowedRoles.length === 0) return true;
+  if (!roleOrRoles) return false;
+  if (typeof roleOrRoles === "string") {
+    return allowedRoles.includes(roleOrRoles);
+  }
+  return roleOrRoles.some((role) => allowedRoles.includes(role));
 }

@@ -298,9 +298,8 @@ describe("Fase 2 TDD — acciones de IA (solo usuarios autenticados activos)", (
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res.usedTools).toEqual(["get_equipment_history"]);
     expect(res.citedReferences).toEqual(["EQ-007", "INC-0014"]);
-    expect(res.debugTrace).toHaveLength(2);
-    expect(res.debugTrace?.[0]?.toolCalls?.[0]?.name).toBe("get_equipment_history");
-    expect(JSON.stringify(res.debugTrace)).not.toContain("sk-test");
+    // La traza de depuración no se devuelve a usuarios no administradores
+    expect(res.debugTrace).toBeUndefined();
 
     // Si restringimos allowedRoles a ["admin"], el técnico pierde acceso
     await t.run(async (ctx) => {

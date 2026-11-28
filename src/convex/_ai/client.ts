@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { safeSlice } from "../../lib/text";
 import type {
   AiChatMessage,
   AiDebugToolTrace,
@@ -143,7 +144,7 @@ async function postChatCompletion(
         error?: { message?: unknown };
       };
       if (typeof payload?.error?.message === "string") {
-        reason = payload.error.message.slice(0, 180);
+        reason = safeSlice(payload.error.message, 180);
       }
     } catch {
       // Respuesta no JSON
@@ -251,7 +252,7 @@ export async function callDeepSeekWithTools(
           toolTraces.push({
             name: call.function.name,
             arguments: call.function.arguments,
-            resultPreview: toolResult.slice(0, 1200),
+            resultPreview: safeSlice(toolResult, 1200),
           });
         }
         conversation.push({

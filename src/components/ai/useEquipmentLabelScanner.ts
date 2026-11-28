@@ -84,7 +84,10 @@ export function useEquipmentLabelScanner({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [bannerOpen, setBannerOpen] = useState(false);
 
-  const canScan = Boolean(isAuthenticated && availability?.available);
+  const canScan = Boolean(
+    isAuthenticated &&
+      (availability?.tasks?.labelScanner ?? availability?.available),
+  );
 
   const openPicker = useCallback(() => {
     fileInputRef.current?.click();

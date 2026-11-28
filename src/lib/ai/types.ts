@@ -30,6 +30,7 @@ export interface AiTasksEnabledConfig {
   labelScanner: boolean;
   incidentQa: boolean;
   workshopChat: boolean;
+  mailTriage?: boolean;
 }
 
 export interface AiVariableDefinition {

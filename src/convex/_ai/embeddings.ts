@@ -1,3 +1,5 @@
+import { safeSlice } from "../../lib/text";
+
 /**
  * Cliente ligero para endpoints de embeddings compatibles con OpenAI / Ollama (`/embeddings`).
  * Opcional: si no se configura un codificador, la memoria funciona al 100% con FTS + BM25/sinónimos.
@@ -21,7 +23,7 @@ export async function fetchEmbeddingVector(args: {
     headers,
     body: JSON.stringify({
       model: args.model,
-      input: args.input.slice(0, 2000),
+      input: safeSlice(args.input, 2000),
     }),
   });
 

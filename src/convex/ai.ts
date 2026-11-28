@@ -6,9 +6,11 @@ import {
   AI_MAX_QUESTION_LENGTH,
   AI_WINDOW_MS,
   admitAiUsage,
+  aiCapabilitiesFromGrants,
   buildEquipmentLabelMessages,
   buildIncidentQaMessages,
   buildWorkshopChatMessages,
+  isAiRoleAllowed,
   matchCatalogEquipmentModel,
   parseEquipmentLabelResponse,
   parseIncidentQaResponse,
@@ -17,7 +19,6 @@ import {
   type EquipmentLabelExtraction,
   type IncidentContextItem,
   type IncidentQaAnswer,
-  type UserModuleCapabilities,
   type WorkshopContextSnapshot,
   type WorkshopQaAnswer,
 } from "../lib/ai";
@@ -25,9 +26,9 @@ import { compactChatTurns } from "../lib/ai/memory";
 import { buildToolResultTable } from "../lib/ai/tables";
 import type { AiResultTable } from "../lib/ai/types";
 import { isClosedIncident } from "../lib/incidentFlow";
-import type { Capability } from "../lib/permissions";
-import { DEFAULT_ROLE, effectiveUserRoles } from "../lib/roles";
+import { DEFAULT_ROLE, effectiveUserRoles, isAdminUser } from "../lib/roles";
 import { richDocToPlainText } from "../lib/richDoc";
+import { truncateWithEllipsis } from "../lib/text";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -39,6 +40,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { callDeepSeekJson, callDeepSeekWithTools } from "./_ai/client";
+import { decryptSecret } from "./_auth/secretCrypto";
 import { grantsForRoles } from "./permissions";
 
 const PURGE_LIMIT = 100;
@@ -54,40 +56,6 @@ async function activeMemberDoc(ctx: QueryCtx): Promise<Doc<"users"> | null> {
   return user;
 }
 
-function capabilitiesFromGrants(
-  grants: Record<Capability, boolean>,
-): UserModuleCapabilities {
-  return {
-    equipment:
-      grants.viewEquipment ||
-      grants.manageEquipment ||
-      grants.lookupEquipment,
-    incidents: grants.viewIncidents || grants.manageIncidents,
-    requests:
-      grants.viewRequests ||
-      grants.createRequests ||
-      grants.decideRequests,
-    purchasing: grants.viewPurchasing || grants.managePurchasing,
-    parts:
-      grants.viewInventory ||
-      grants.manageInventory ||
-      grants.lookupCatalog,
-    manuals: grants.viewManuals || grants.manageManuals,
-  };
-}
-
-function isRoleAllowed(
-  roleOrRoles: string | readonly string[] | undefined,
-  allowedRoles: readonly string[],
-): boolean {
-  if (allowedRoles.length === 0) return true;
-  if (!roleOrRoles) return false;
-  if (typeof roleOrRoles === "string") {
-    return allowedRoles.includes(roleOrRoles);
-  }
-  return roleOrRoles.some((role) => allowedRoles.includes(role));
-}
-
 /** Indica al cliente si el usuario autenticado tiene acceso a las funciones de IA. */
 export const availability = query({
   args: {},
@@ -96,7 +64,12 @@ export const availability = query({
     if (member === null) {
       return {
         available: false,
-        tasks: { labelScanner: false, incidentQa: false, workshopChat: false },
+        tasks: {
+          labelScanner: false,
+          incidentQa: false,
+          workshopChat: false,
+          mailTriage: false,
+        },
       };
     }
 
@@ -105,19 +78,28 @@ export const availability = query({
       .withIndex("by_key", (q) => q.eq("key", "default"))
       .unique();
     const enabled = row?.enabled ?? false;
-    const hasStored = (row?.apiKey ?? "").trim() !== "";
+    const storedRaw = (row?.apiKey ?? "").trim();
+    let hasUsableStored = false;
+    if (storedRaw !== "") {
+      try {
+        hasUsableStored = (await decryptSecret(storedRaw)).trim() !== "";
+      } catch {
+        hasUsableStored = false;
+      }
+    }
     const hasEnv = (process.env.DEEPSEEK_API_KEY ?? "").trim() !== "";
     const assignedRoles = effectiveUserRoles(member);
-    const roleAllowed = isRoleAllowed(
+    const roleAllowed = isAiRoleAllowed(
       assignedRoles.length > 0 ? assignedRoles : [DEFAULT_ROLE],
       row?.allowedRoles ?? [],
     );
-    const baseAvailable = enabled && (hasStored || hasEnv) && roleAllowed;
+    const baseAvailable = enabled && (hasUsableStored || hasEnv) && roleAllowed;
 
     const tasks = {
       labelScanner: baseAvailable && (row?.tasks?.labelScanner ?? true),
       incidentQa: baseAvailable && (row?.tasks?.incidentQa ?? true),
       workshopChat: baseAvailable && (row?.tasks?.workshopChat ?? true),
+      mailTriage: baseAvailable && (row?.tasks?.mailTriage ?? true),
     };
 
     return {
@@ -158,7 +140,12 @@ export const activeMemberProfile = internalQuery({
       name: member.name?.trim() || member.email?.trim() || "Técnico",
       role,
       roles,
-      capabilities: capabilitiesFromGrants(grants),
+      isAdmin: isAdminUser(member),
+      capabilities: aiCapabilitiesFromGrants(grants),
+      requestsOwnOnly:
+        !grants.viewRequests &&
+        !grants.decideRequests &&
+        Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
     };
   },
@@ -258,10 +245,15 @@ export const incidentsContext = internalQuery({
         ...(item.equipmentKind ? { equipmentKind: item.equipmentKind } : {}),
         ...(item.model ? { model: item.model } : {}),
         ...(item.serialNumber ? { serialNumber: item.serialNumber } : {}),
-        description: richDocToPlainText(item.description).slice(0, 320),
+        description: truncateWithEllipsis(richDocToPlainText(item.description), 320),
         reportedAt: item.reportedAt,
         ...(item.resolvedNote
-          ? { resolutionNote: richDocToPlainText(item.resolvedNote).slice(0, 240) }
+          ? {
+              resolutionNote: truncateWithEllipsis(
+                richDocToPlainText(item.resolvedNote),
+                240,
+              ),
+            }
           : {}),
       }));
   },
@@ -293,7 +285,7 @@ export const extractEquipmentLabel = action({
       !config.enabled ||
       config.apiKey.trim() === "" ||
       !config.tasks.labelScanner ||
-      !isRoleAllowed(member.roles, config.allowedRoles)
+      !isAiRoleAllowed(member.roles, config.allowedRoles)
     ) {
       throw new ConvexError(
         "El escáner IA de etiquetas no está habilitado para tu usuario o falta configurar DeepSeek en Ajustes.",
@@ -367,10 +359,12 @@ export const askIncidents = action({
       !config.enabled ||
       config.apiKey.trim() === "" ||
       !config.tasks.incidentQa ||
-      !isRoleAllowed(member.roles, config.allowedRoles)
+      !isAiRoleAllowed(member.roles, config.allowedRoles) ||
+      !member.capabilities.incidents ||
+      !config.enabledModules.includes("incidents")
     ) {
       throw new ConvexError(
-        "El asistente IA de incidencias no está habilitado para tu usuario.",
+        "El asistente IA de incidencias no está habilitado para tu usuario o no tienes permiso.",
       );
     }
 
@@ -500,6 +494,8 @@ async function dispatchWorkshopTool(
     canViewMailbox: boolean;
     canParts: boolean;
     canEquipment: boolean;
+    canIncidents: boolean;
+    requestsOwnOnly: boolean;
   },
   collectedTables?: AiResultTable[],
 ): Promise<string> {
@@ -549,6 +545,8 @@ async function dispatchWorkshopTool(
       return JSON.stringify(
         await ctx.runQuery(internal._ai.workshopTools.queryEquipmentHistory, {
           codeOrModel: strArg("codeOrModel") ?? "",
+          canIncidents: actor.canIncidents,
+          canParts: actor.canParts,
         }),
       );
     case "search_incidents":
@@ -569,6 +567,7 @@ async function dispatchWorkshopTool(
       return recordTable(
         await ctx.runQuery(internal._ai.workshopTools.queryPartRequests, {
           query: strArg("query"),
+          requesterId: actor.requestsOwnOnly ? actor.userId : undefined,
         }),
       );
     case "search_purchase_orders":
@@ -651,7 +650,7 @@ export const askWorkshop = action({
       !config.enabled ||
       config.apiKey.trim() === "" ||
       !config.tasks.workshopChat ||
-      !isRoleAllowed(member.roles, config.allowedRoles)
+      !isAiRoleAllowed(member.roles, config.allowedRoles)
     ) {
       throw new ConvexError(
         "El chat asistente IA no está habilitado para tu usuario o falta configurar DeepSeek en Ajustes.",
@@ -699,6 +698,7 @@ export const askWorkshop = action({
       },
     });
 
+    const collectDebug = args.debug === true && member.isAdmin;
     const collectedTables: AiResultTable[] = [];
     const { content, usedTools, debugTrace } = await callDeepSeekWithTools({
       baseUrl: config.baseUrl,
@@ -708,7 +708,7 @@ export const askWorkshop = action({
       maxTokens: taskCfg.maxTokens,
       temperature: taskCfg.temperature,
       tools: allowedTools,
-      collectDebug: args.debug === true,
+      collectDebug,
       executeTool: (name, rawArgs) =>
         dispatchWorkshopTool(
           ctx,
@@ -721,6 +721,8 @@ export const askWorkshop = action({
             canViewMailbox: member.canViewMailbox,
             canParts: member.capabilities.parts,
             canEquipment: member.capabilities.equipment,
+            canIncidents: member.capabilities.incidents,
+            requestsOwnOnly: member.requestsOwnOnly,
           },
           collectedTables,
         ),
@@ -728,7 +730,7 @@ export const askWorkshop = action({
 
     const parsed = parseWorkshopQaResponse(content, validRefs);
     if (!parsed.ok) {
-      if (args.debug === true) {
+      if (collectDebug) {
         return {
           answer: `⚠️ ${parsed.error}\n\nRespuesta cruda del modelo:\n${content}`,
           citedReferences: [],

@@ -34,6 +34,7 @@ import {
   secretHint,
 } from "./_auth/secretCrypto";
 import { logSecurityEvent } from "./audit";
+import { isAdminUser } from "../lib/roles";
 import { requireAdmin } from "./permissions";
 
 const SETTINGS_KEY = "default";
@@ -43,6 +44,7 @@ const DEFAULT_TASKS: AiTasksEnabledConfig = {
   labelScanner: true,
   incidentQa: true,
   workshopChat: true,
+  mailTriage: true,
 };
 
 const DEFAULT_TASK_PARAMS: Record<AiTaskId, AiTaskParamConfig> = {
@@ -76,6 +78,7 @@ function normalizedTasks(row: Doc<"aiSettings"> | null): AiTasksEnabledConfig {
     labelScanner: row?.tasks?.labelScanner ?? DEFAULT_TASKS.labelScanner,
     incidentQa: row?.tasks?.incidentQa ?? DEFAULT_TASKS.incidentQa,
     workshopChat: row?.tasks?.workshopChat ?? DEFAULT_TASKS.workshopChat,
+    mailTriage: row?.tasks?.mailTriage ?? DEFAULT_TASKS.mailTriage,
   };
 }
 
@@ -169,7 +172,7 @@ export const canConfigure = internalQuery({
       user !== null &&
       user.active !== false &&
       user.isAnonymous !== true &&
-      user.role === "admin"
+      isAdminUser(user)
     );
   },
 });
@@ -278,6 +281,7 @@ export const save = mutation({
         labelScanner: v.boolean(),
         incidentQa: v.boolean(),
         workshopChat: v.boolean(),
+        mailTriage: v.optional(v.boolean()),
       }),
     ),
     rateLimitPerHour: v.optional(v.number()),

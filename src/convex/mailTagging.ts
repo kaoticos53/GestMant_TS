@@ -14,6 +14,7 @@ import {
   type MailTagRule,
 } from "../lib/mailClient/tagging";
 import { formatMailChunk } from "../lib/ai/memory";
+import { DEFAULT_ROLE, effectiveUserRoles } from "../lib/roles";
 import { safeSlice } from "../lib/text";
 import { readAccount, requireMailboxMember } from "./mailAccounts";
 
@@ -359,7 +360,10 @@ export const triageContext = internalQuery({
       }
     }
 
+    const roles = effectiveUserRoles(user);
     return {
+      userId: user._id,
+      userRoles: roles.length > 0 ? roles : [DEFAULT_ROLE],
       accountId: account._id,
       rules,
       candidates: candidates.map((h) => ({

@@ -125,7 +125,7 @@ export function buildToolResultTable(
           { key: "reference", label: "Referencia" },
           { key: "status", label: "Estado" },
           { key: "supplier", label: "Proveedor" },
-          { key: "itemsCount", label: "Líneas" },
+          { key: "linesCount", label: "Líneas" },
         ],
         rows: items.map((row) => ({
           ref: typeof row.reference === "string" ? row.reference : undefined,
@@ -133,7 +133,7 @@ export function buildToolResultTable(
             reference: str(row.reference),
             status: str(row.status),
             supplier: str(row.supplier),
-            itemsCount: str(row.itemsCount),
+            linesCount: str(row.linesCount),
           },
         })),
       };

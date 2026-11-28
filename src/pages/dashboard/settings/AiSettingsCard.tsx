@@ -246,7 +246,7 @@ export function AiSettingsCard() {
             <span>Capacidades, cuota y permisos de acceso</span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex items-center gap-2 text-xs">
               <Checkbox
                 checked={formData.tasks.labelScanner}
@@ -282,6 +282,18 @@ export function AiSettingsCard() {
                 }
               />
               Chat global del taller
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <Checkbox
+                checked={formData.tasks.mailTriage !== false}
+                onCheckedChange={(checked) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    tasks: { ...prev.tasks, mailTriage: checked === true },
+                  }))
+                }
+              />
+              Autoetiquetado de correo
             </label>
           </div>
 

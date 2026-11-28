@@ -30,6 +30,8 @@ import {
 } from "../lib/ai/memory";
 import { readAccount, requireMailboxMember } from "./mailAccounts";
 import { memberStatus, requireAdmin } from "./permissions";
+import { isAdminUser } from "../lib/roles";
+import { safeSlice } from "../lib/text";
 
 const moduleValidator = v.union(
   v.literal("incidents"),
@@ -558,7 +560,7 @@ export const memoryStats = query({
   args: {},
   handler: async (ctx) => {
     const status = await memberStatus(ctx);
-    if (!status.user || status.user.role !== "admin") {
+    if (!status.user || !isAdminUser(status.user)) {
       return null;
     }
     const chunks = await ctx.db.query("aiKnowledgeChunks").collect();
@@ -600,7 +602,7 @@ export const listPendingEmbeddingChunks = internalQuery({
       totalPending: pending.length,
       batch: pending.slice(0, limit).map((c) => ({
         id: c._id,
-        text: `${c.title}\n${c.compactText}`.slice(0, 2000),
+        text: safeSlice(`${c.title}\n${c.compactText}`, 2000),
       })),
     };
   },
