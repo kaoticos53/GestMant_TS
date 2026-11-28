@@ -8,6 +8,15 @@ const { mockCallDeepSeekJson } = vi.hoisted(() => ({
 
 vi.mock("../src/convex/_ai/client", () => ({
   callDeepSeekJson: mockCallDeepSeekJson,
+  callDeepSeekJsonWithUsage: async (...args: unknown[]) => ({
+    content: await mockCallDeepSeekJson(...args),
+    usage: {
+      promptTokens: 10,
+      completionTokens: 5,
+      totalTokens: 15,
+      durationMs: 25,
+    },
+  }),
 }));
 
 describe("mailTaggingActions — motor híbrido 2 etapas (Fase 3)", () => {

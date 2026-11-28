@@ -95,9 +95,9 @@ describe("IncidentAiAssistantDialog", () => {
       "Se detectaron 2 averías en fuentes de alimentación",
     );
 
-    const citeBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "INC-0042",
-    );
+    const citeBtn = Array.from(document.body.querySelectorAll("button"))
+      .filter((b) => b.textContent?.trim() === "INC-0042")
+      .at(-1);
     expect(citeBtn).not.toBeUndefined();
     await act(async () => {
       citeBtn?.click();

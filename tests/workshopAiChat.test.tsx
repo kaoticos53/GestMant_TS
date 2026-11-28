@@ -15,6 +15,7 @@ const { mockUseQuery, mockUseAction, mockToastError } = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: mockUseQuery,
   useAction: mockUseAction,
+  useMutation: () => vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -34,6 +35,7 @@ describe("WorkshopAiChatButton", () => {
   let askWorkshopMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    window.localStorage.clear();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
