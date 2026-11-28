@@ -331,6 +331,7 @@ const schema = defineSchema({
     location: v.optional(v.string()), // ubicación, ej. "Plató 2"
     phone: v.optional(v.string()), // teléfono de contacto
     active: v.optional(v.boolean()), // false = dado de baja (sin acceso)
+    aiMailboxExcluded: v.optional(v.boolean()), // true = usuario excluye su buzón de la IA
 
     // Preferencias de la interfaz: así el menú lateral se abre igual en
     // cualquier navegador en el que entre la misma persona.
@@ -1438,6 +1439,7 @@ const schema = defineSchema({
       }),
     ),
     rateLimitPerHour: v.optional(v.number()),
+    monthlyTokenBudget: v.optional(v.number()),
     allowedRoles: v.optional(v.array(v.string())),
     enabledModules: v.optional(
       v.array(

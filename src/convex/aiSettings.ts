@@ -139,6 +139,7 @@ function publicView(row: Doc<"aiSettings"> | null): AiSettingsPublicView {
     lastTestError: row?.lastTestError ?? null,
     tasks: normalizedTasks(row),
     rateLimitPerHour: row?.rateLimitPerHour ?? AI_MAX_CALLS_PER_USER_HOUR,
+    monthlyTokenBudget: row?.monthlyTokenBudget ?? 0,
     allowedRoles: row?.allowedRoles ?? [],
     enabledModules: normalizedEnabledModules(row),
     taskParams: normalizedTaskParams(row),
@@ -216,6 +217,7 @@ export const resolved = internalQuery({
       decryptionFailed,
       tasks: normalizedTasks(row),
       rateLimitPerHour: row?.rateLimitPerHour ?? AI_MAX_CALLS_PER_USER_HOUR,
+      monthlyTokenBudget: row?.monthlyTokenBudget ?? 0,
       allowedRoles: row?.allowedRoles ?? [],
       enabledModules: normalizedEnabledModules(row),
       taskParams: normalizedTaskParams(row),
@@ -285,6 +287,7 @@ export const save = mutation({
       }),
     ),
     rateLimitPerHour: v.optional(v.number()),
+    monthlyTokenBudget: v.optional(v.number()),
     allowedRoles: v.optional(v.array(v.string())),
     enabledModules: v.optional(
       v.array(
@@ -382,6 +385,10 @@ export const save = mutation({
       args.rateLimitPerHour !== undefined
         ? Math.max(1, Math.min(500, Math.round(args.rateLimitPerHour)))
         : (row?.rateLimitPerHour ?? AI_MAX_CALLS_PER_USER_HOUR);
+    const monthlyTokenBudget =
+      args.monthlyTokenBudget !== undefined
+        ? Math.max(0, Math.round(args.monthlyTokenBudget))
+        : (row?.monthlyTokenBudget ?? 0);
 
     const record = {
       enabled: args.enabled,
@@ -392,6 +399,7 @@ export const save = mutation({
       updatedBy: by,
       tasks: args.tasks ?? normalizedTasks(row),
       rateLimitPerHour,
+      monthlyTokenBudget,
       allowedRoles:
         args.allowedRoles !== undefined
           ? args.allowedRoles

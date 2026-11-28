@@ -87,6 +87,7 @@ export interface AiSettingsPublicView {
   lastTestError: string | null;
   tasks?: AiTasksEnabledConfig;
   rateLimitPerHour?: number;
+  monthlyTokenBudget?: number;
   allowedRoles?: string[];
   enabledModules?: AiToolModule[];
   taskParams?: Record<AiTaskId, AiTaskParamConfig>;
@@ -237,18 +238,40 @@ export interface AiResultTable {
   }>;
 }
 
-export interface AiProposedAction {
-  kind: "create_part_request";
-  title: string;
-  equipment?: string;
-  priority?: "normal" | "urgent";
-  notes?: string;
-  lines: Array<{
-    code?: string;
-    name: string;
-    quantity: number;
-  }>;
-}
+export type AiProposedAction =
+  | {
+    kind: "create_part_request";
+    title: string;
+    equipment?: string;
+    priority?: "normal" | "urgent";
+    notes?: string;
+    lines: Array<{
+      code?: string;
+      name: string;
+      quantity: number;
+    }>;
+  }
+  | {
+    kind: "create_incident";
+    title: string;
+    equipmentKind?: string;
+    model?: string;
+    serialNumber?: string;
+    location?: string;
+    priority?: "low" | "medium" | "high" | "urgent";
+    description: string;
+  }
+  | {
+    kind: "create_purchase_order";
+    title: string;
+    supplier: string;
+    notes?: string;
+    lines: Array<{
+      code?: string;
+      name: string;
+      quantity: number;
+    }>;
+  };
 
 export interface WorkshopQaAnswer {
   answer: string;

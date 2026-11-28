@@ -25,6 +25,7 @@ export interface AiFormData {
   clearApiKey: boolean;
   tasks: AiTasksEnabledConfig;
   rateLimitPerHour: number;
+  monthlyTokenBudget: number;
   allowedRoles: string[];
   enabledModules: AiToolModule[];
   embeddingEnabled: boolean;
@@ -47,6 +48,7 @@ export const INITIAL_AI_FORM_DATA: AiFormData = {
     workshopChat: true,
   },
   rateLimitPerHour: AI_MAX_CALLS_PER_USER_HOUR,
+  monthlyTokenBudget: 0,
   allowedRoles: [],
   enabledModules: [...ALL_AI_TOOL_MODULES],
   embeddingEnabled: false,
@@ -74,6 +76,7 @@ export function isAiFormDirty(current: AiFormData, saved: AiFormData): boolean {
       chatModel: data.chatModel.trim(),
       tasks: data.tasks,
       rateLimitPerHour: data.rateLimitPerHour,
+      monthlyTokenBudget: data.monthlyTokenBudget,
       allowedRoles: [...data.allowedRoles].sort(),
       enabledModules: [...data.enabledModules].sort(),
       embeddingEnabled: data.embeddingEnabled,
@@ -110,6 +113,8 @@ export function useAiSettingsForm(settings: AiSettingsPublicView | undefined) {
       tasks: settings.tasks ?? INITIAL_AI_FORM_DATA.tasks,
       rateLimitPerHour:
         settings.rateLimitPerHour ?? INITIAL_AI_FORM_DATA.rateLimitPerHour,
+      monthlyTokenBudget:
+        settings.monthlyTokenBudget ?? INITIAL_AI_FORM_DATA.monthlyTokenBudget,
       allowedRoles: settings.allowedRoles ?? [],
       enabledModules:
         settings.enabledModules ?? [...ALL_AI_TOOL_MODULES],
@@ -146,6 +151,10 @@ export function useAiSettingsForm(settings: AiSettingsPublicView | undefined) {
             1,
             Math.trunc(formData.rateLimitPerHour) || AI_MAX_CALLS_PER_USER_HOUR,
           ),
+        ),
+        monthlyTokenBudget: Math.max(
+          0,
+          Math.trunc(formData.monthlyTokenBudget) || 0,
         ),
         allowedRoles: formData.allowedRoles,
         enabledModules: formData.enabledModules,

@@ -37,6 +37,7 @@ import {
   action,
   internalMutation,
   internalQuery,
+  mutation,
   query,
   type ActionCtx,
   type QueryCtx,
@@ -46,7 +47,10 @@ import {
   callDeepSeekWithTools,
 } from "./_ai/client";
 import { decryptSecret } from "./_auth/secretCrypto";
+import { secureMutation } from "./_auth/secureMutation";
 import { grantsForRoles } from "./permissions";
+import { freeReference } from "./references";
+import { PURCHASE_ORDER_STATUSES, PURCHASE_REQUEST_STATUSES } from "./schema";
 
 const PURGE_LIMIT = 100;
 const MAX_INCIDENT_CONTEXT = 60;
@@ -87,6 +91,8 @@ export const availability = query({
         requestsOwnOnly: false,
         canViewMailbox: false,
         canCreateRequests: false,
+        canManagePurchasing: false,
+        aiMailboxExcluded: false,
         userName: "",
       };
     }
@@ -129,6 +135,8 @@ export const availability = query({
         Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
       canCreateRequests: Boolean(grants.createRequests),
+      canManagePurchasing: Boolean(grants.managePurchasing),
+      aiMailboxExcluded: Boolean(member.aiMailboxExcluded),
       userName: member.name?.trim() || member.email?.trim() || "Técnico",
     };
   },
@@ -173,6 +181,8 @@ export const activeMemberProfile = internalQuery({
         Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
       canCreateRequests: Boolean(grants.createRequests),
+      canManagePurchasing: Boolean(grants.managePurchasing),
+      aiMailboxExcluded: Boolean(member.aiMailboxExcluded),
       userName: member.name?.trim() || member.email?.trim() || "Técnico",
     };
   },
@@ -346,6 +356,133 @@ export const recordAiUsage = internalMutation({
   },
 });
 
+export const checkMonthlyBudget = internalQuery({
+  args: { budget: v.number() },
+  handler: async (ctx, args): Promise<{ allowed: boolean; usedTokens: number }> => {
+    if (args.budget <= 0) return { allowed: true, usedTokens: 0 };
+    const now = new Date();
+    const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const rows = await ctx.db
+      .query("aiUsageLog")
+      .withIndex("by_createdAt", (q) => q.gte("createdAt", monthStart))
+      .collect();
+    let usedTokens = 0;
+    for (const r of rows) {
+      usedTokens += r.totalTokens;
+    }
+    return { allowed: usedTokens < args.budget, usedTokens };
+  },
+});
+
+const confirmPurchaseOrderArgs = {
+  supplier: v.string(),
+  notes: v.optional(v.string()),
+  lines: v.array(
+    v.object({
+      code: v.optional(v.string()),
+      name: v.string(),
+      quantity: v.number(),
+    }),
+  ),
+};
+
+export const confirmProposedPurchaseOrder = mutation({
+  args: confirmPurchaseOrderArgs,
+  handler: secureMutation(
+    {
+      capability: "managePurchasing",
+      identityMessage:
+        "Debes iniciar sesión para confirmar órdenes de compra.",
+      denyMessage:
+        "No tienes permisos para crear órdenes de compra.",
+    },
+    confirmPurchaseOrderArgs,
+    async (ctx, args, actor) => {
+      const supplier = args.supplier.trim();
+      if (!supplier) {
+        throw new ConvexError("Indica un proveedor para la orden de compra.");
+      }
+      if (args.lines.length === 0) {
+        throw new ConvexError("La orden propuesta no contiene líneas.");
+      }
+
+      const allParts = await ctx.db.query("spareParts").collect();
+      const now = Date.now();
+      const byName = actor.name?.trim() || actor.email?.trim() || "Compras";
+
+      const orderLines = [];
+      const requestRefs: Array<{ reference: string; requestedAt: number }> = [];
+
+      for (const line of args.lines) {
+        const codeNeedle = (line.code ?? "").trim().toLowerCase();
+        const nameNeedle = line.name.trim().toLowerCase();
+        const matched = allParts.find(
+          (sp) =>
+            (codeNeedle && sp.code.trim().toLowerCase() === codeNeedle) ||
+            (nameNeedle && sp.name.trim().toLowerCase() === nameNeedle),
+        );
+        if (!matched) {
+          throw new ConvexError(
+            `No se encontró el repuesto «${line.name}» en el catálogo para generar la orden.`,
+          );
+        }
+        const qty = Math.max(1, Math.round(line.quantity));
+        const prRef = await freeReference(ctx, "purchaseRequest");
+        const prId = await ctx.db.insert("purchaseRequests", {
+          reference: prRef,
+          requestReference: "REPOSICIÓN",
+          requestDate: now,
+          requesterName: byName,
+          sparePartId: matched._id,
+          code: matched.code,
+          name: matched.name,
+          unit: matched.unit,
+          quantity: qty,
+          supplier,
+          status: PURCHASE_REQUEST_STATUSES.ORDERED,
+          reason: "noStock",
+          requestedAt: now,
+          requestedBy: byName,
+          createdAt: now,
+        });
+        requestRefs.push({ reference: "REPOSICIÓN", requestedAt: now });
+        orderLines.push({
+          purchaseRequestId: prId,
+          requestReference: "REPOSICIÓN",
+          requestDate: now,
+          sparePartId: matched._id,
+          code: matched.code,
+          name: matched.name,
+          unit: matched.unit,
+          quantity: qty,
+          receivedQuantity: 0,
+        });
+      }
+
+      const orderRef = await freeReference(ctx, "purchaseOrder");
+      const orderId = await ctx.db.insert("purchaseOrders", {
+        reference: orderRef,
+        supplier,
+        status: PURCHASE_ORDER_STATUSES.PENDING,
+        orderedAt: now,
+        orderedBy: byName,
+        createdAt: now,
+        updatedAt: now,
+        requestRefs,
+        lines: orderLines,
+        ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
+      });
+
+      await ctx.scheduler.runAfter(0, internal.aiMemory.syncEntityChunk, {
+        module: "purchasing",
+        entityId: String(orderId),
+      });
+
+      return { id: orderId, reference: orderRef };
+    },
+  ),
+});
+
 export const usageSummary = query({
   args: {},
   handler: async (ctx) => {
@@ -488,6 +625,16 @@ export const extractEquipmentLabel = action({
       userId: member.userId,
       limit: config.rateLimitPerHour,
     });
+    if (config.monthlyTokenBudget > 0) {
+      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
+        budget: config.monthlyTokenBudget,
+      });
+      if (!budgetCheck.allowed) {
+        throw new ConvexError(
+          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
+        );
+      }
+    }
 
     const catalog = await ctx.runQuery(internal.ai.labelCatalogContext, {});
     const taskCfg = config.taskParams.label_scanner;
@@ -597,9 +744,37 @@ export const askIncidents = action({
       userId: member.userId,
       limit: config.rateLimitPerHour,
     });
+    if (config.monthlyTokenBudget > 0) {
+      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
+        budget: config.monthlyTokenBudget,
+      });
+      if (!budgetCheck.allowed) {
+        throw new ConvexError(
+          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
+        );
+      }
+    }
 
     const incidents = await ctx.runQuery(internal.ai.incidentsContext, {});
     const validRefs = new Set(incidents.map((item) => item.reference));
+    const memoryHits = await ctx.runQuery(internal.aiMemory.searchMemory, {
+      userId: member.userId,
+      query: question,
+      allowedModules: ["incidents"],
+      includeMailbox: false,
+      limit: 6,
+    });
+    for (const chunk of memoryHits.chunks) {
+      if (chunk.reference && !validRefs.has(chunk.reference)) {
+        validRefs.add(chunk.reference);
+        incidents.push({
+          reference: chunk.reference,
+          status: "histórico",
+          description: chunk.compactText,
+          reportedAt: Date.now(),
+        });
+      }
+    }
     const taskCfg = config.taskParams.incident_qa;
     const messages = buildIncidentQaMessages({
       question,
@@ -996,6 +1171,16 @@ export const askWorkshop = action({
       userId: member.userId,
       limit: config.rateLimitPerHour,
     });
+    if (config.monthlyTokenBudget > 0) {
+      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
+        budget: config.monthlyTokenBudget,
+      });
+      if (!budgetCheck.allowed) {
+        throw new ConvexError(
+          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
+        );
+      }
+    }
 
     const chatCtx = await ctx.runQuery(internal.ai.workshopChatContext, {});
     const validRefs = new Set<string>(chatCtx.validRefs);

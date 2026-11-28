@@ -41,6 +41,7 @@ export interface AiChatMessagesListProps {
   suggestions: readonly string[];
   onSelectSuggestion: (text: string) => void;
   onRetry?: (text: string) => void;
+  onCancel?: () => void;
   onConfirmAction?: (entryId: string, action: AiProposedAction) => void;
   onDiscardAction?: (entryId: string) => void;
   onFeedback?: (entryId: string, vote: "up" | "down") => void;
@@ -55,6 +56,7 @@ export function AiChatMessagesList({
   suggestions,
   onSelectSuggestion,
   onRetry,
+  onCancel,
   onConfirmAction,
   onDiscardAction,
   onFeedback,
@@ -142,7 +144,7 @@ export function AiChatMessagesList({
                       </span>
                       {entry.actionStatus === "confirmed" && (
                         <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                          Petición creada
+                          Confirmada
                         </span>
                       )}
                       {entry.actionStatus === "discarded" && (
@@ -151,19 +153,51 @@ export function AiChatMessagesList({
                         </span>
                       )}
                     </div>
-                    {entry.proposedAction.equipment && (
-                      <p className="text-muted-foreground">
-                        Equipo: {entry.proposedAction.equipment}
-                      </p>
+                    {entry.proposedAction.kind === "create_part_request" && (
+                      <>
+                        {entry.proposedAction.equipment && (
+                          <p className="text-muted-foreground">
+                            Equipo: {entry.proposedAction.equipment}
+                          </p>
+                        )}
+                        <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                          {entry.proposedAction.lines.map((line, i) => (
+                            <li key={`${entry.id}-line-${i}`}>
+                              {line.quantity}× {line.name}
+                              {line.code ? ` (${line.code})` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </>
                     )}
-                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-                      {entry.proposedAction.lines.map((line, i) => (
-                        <li key={`${entry.id}-line-${i}`}>
-                          {line.quantity}× {line.name}
-                          {line.code ? ` (${line.code})` : ""}
-                        </li>
-                      ))}
-                    </ul>
+                    {entry.proposedAction.kind === "create_incident" && (
+                      <div className="space-y-1 text-muted-foreground">
+                        {entry.proposedAction.model && (
+                          <p>
+                            Equipo/Modelo: {entry.proposedAction.model}
+                            {entry.proposedAction.serialNumber
+                              ? ` · S/N: ${entry.proposedAction.serialNumber}`
+                              : ""}
+                          </p>
+                        )}
+                        <p>{entry.proposedAction.description}</p>
+                      </div>
+                    )}
+                    {entry.proposedAction.kind === "create_purchase_order" && (
+                      <>
+                        <p className="text-muted-foreground">
+                          Proveedor: {entry.proposedAction.supplier}
+                        </p>
+                        <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                          {entry.proposedAction.lines.map((line, i) => (
+                            <li key={`${entry.id}-po-line-${i}`}>
+                              {line.quantity}× {line.name}
+                              {line.code ? ` (${line.code})` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
                     {!entry.actionStatus && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         {onConfirmAction && (
@@ -178,7 +212,12 @@ export function AiChatMessagesList({
                           >
                             {confirmingActionId === entry.id
                               ? "Creando…"
-                              : "Confirmar y crear petición"}
+                              : entry.proposedAction.kind === "create_incident"
+                                ? "Confirmar y crear incidencia"
+                                : entry.proposedAction.kind ===
+                                    "create_purchase_order"
+                                  ? "Confirmar y crear orden"
+                                  : "Confirmar y crear petición"}
                           </Button>
                         )}
                         {onDiscardAction && (
@@ -349,7 +388,18 @@ export function AiChatMessagesList({
       {loading && (
         <div className="mr-auto flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
-          Consultando datos del taller...
+          <span>Consultando datos del taller...</span>
+          {onCancel && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={onCancel}
+            >
+              Cancelar
+            </Button>
+          )}
         </div>
       )}
       <div ref={messagesEndRef} />

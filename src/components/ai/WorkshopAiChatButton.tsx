@@ -106,6 +106,8 @@ function useWorkshopAiChatController({
   const availability = useQuery(api.ai.availability, enabled ? {} : "skip");
   const askWorkshop = useAction(api.ai.askWorkshop);
   const createPartRequest = useMutation(api.partRequests.create);
+  const reportIncident = useAction(api.incidents.report);
+  const confirmPurchaseOrder = useMutation(api.ai.confirmProposedPurchaseOrder);
 
   const [open, setOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
@@ -116,6 +118,7 @@ function useWorkshopAiChatController({
   const [loading, setLoading] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>(loadSavedEntries);
   const nextIdRef = useRef(entries.length);
+  const activeRequestRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -227,6 +230,8 @@ function useWorkshopAiChatController({
     setLoading(true);
 
     const viewContext = activeView?.trim();
+    const requestToken = activeRequestRef.current + 1;
+    activeRequestRef.current = requestToken;
     try {
       const result = await askWorkshop({
         question: trimmed,
@@ -235,6 +240,7 @@ function useWorkshopAiChatController({
         ...(openRecord ? { openRecord } : {}),
         ...(showDebugTools && debugMode ? { debug: true } : {}),
       });
+      if (activeRequestRef.current !== requestToken) return;
       nextIdRef.current += 1;
       const assistantEntry: ChatEntry = {
         id: `a-${nextIdRef.current}`,
@@ -250,6 +256,7 @@ function useWorkshopAiChatController({
       };
       setEntries((prev) => [...prev, assistantEntry]);
     } catch (error) {
+      if (activeRequestRef.current !== requestToken) return;
       const msg = getErrorMessage(error);
       toast.error(msg);
       nextIdRef.current += 1;
@@ -264,9 +271,17 @@ function useWorkshopAiChatController({
         },
       ]);
     } finally {
-      setLoading(false);
+      if (activeRequestRef.current === requestToken) {
+        setLoading(false);
+      }
     }
   };
+
+  const handleCancelRequest = useCallback(() => {
+    activeRequestRef.current += 1;
+    setLoading(false);
+    toast.info("Consulta cancelada.");
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -292,40 +307,65 @@ function useWorkshopAiChatController({
 
   const handleConfirmAction = useCallback(
     async (entryId: string, action: AiProposedAction) => {
-      if (!availability?.canCreateRequests) {
-        toast.error("Tu rol no tiene permiso para crear peticiones de repuesto.");
-        return;
-      }
       setConfirmingActionId(entryId);
       try {
-        const linesText = action.lines
-          .map(
-            (l) =>
-              `- ${l.quantity}× ${l.name}${l.code ? ` (${l.code})` : ""}`,
-          )
-          .join("\n");
-        const description = [linesText, action.notes?.trim()]
-          .filter(Boolean)
-          .join("\n\n");
-        await createPartRequest({
-          requesterName: availability?.userName || "Técnico",
-          equipment: action.equipment,
-          priority: action.priority ?? "normal",
-          description,
-        });
+        if (action.kind === "create_part_request") {
+          if (!availability?.canCreateRequests) {
+            toast.error("Tu rol no tiene permiso para crear peticiones de repuesto.");
+            return;
+          }
+          const linesText = action.lines
+            .map(
+              (l) =>
+                `- ${l.quantity}× ${l.name}${l.code ? ` (${l.code})` : ""}`,
+            )
+            .join("\n");
+          const description = [linesText, action.notes?.trim()]
+            .filter(Boolean)
+            .join("\n\n");
+          await createPartRequest({
+            requesterName: availability?.userName || "Técnico",
+            equipment: action.equipment,
+            priority: action.priority ?? "normal",
+            description,
+          });
+          toast.success("Petición de repuesto creada.");
+        } else if (action.kind === "create_incident") {
+          const created = await reportIncident({
+            reporterName: availability?.userName || "Técnico",
+            equipmentKind: action.equipmentKind,
+            model: action.model,
+            serialNumber: action.serialNumber,
+            location: action.location,
+            priority: action.priority ?? "medium",
+            description: action.description,
+            reportedAt: Date.now(),
+          });
+          toast.success(`Incidencia creada (${created.reference}).`);
+        } else if (action.kind === "create_purchase_order") {
+          if (!availability?.canManagePurchasing) {
+            toast.error("Tu rol no tiene permiso para crear órdenes de compra.");
+            return;
+          }
+          const created = await confirmPurchaseOrder({
+            supplier: action.supplier,
+            notes: action.notes,
+            lines: action.lines,
+          });
+          toast.success(`Orden de compra creada (${created.reference}).`);
+        }
         setEntries((prev) =>
           prev.map((e) =>
             e.id === entryId ? { ...e, actionStatus: "confirmed" } : e,
           ),
         );
-        toast.success("Petición de repuesto creada.");
       } catch (error) {
         toast.error(getErrorMessage(error));
       } finally {
         setConfirmingActionId(null);
       }
     },
-    [availability, createPartRequest],
+    [availability, confirmPurchaseOrder, createPartRequest, reportIncident],
   );
 
   const handleDiscardAction = useCallback((entryId: string) => {
@@ -366,6 +406,7 @@ function useWorkshopAiChatController({
     handleConfirmAction,
     handleDiscardAction,
     handleFeedback,
+    handleCancelRequest,
     suggestions,
     question,
     setQuestion,
@@ -400,6 +441,7 @@ function WorkshopAiChatDrawer({
     handleConfirmAction,
     handleDiscardAction,
     handleFeedback,
+    handleCancelRequest,
     suggestions,
     question,
     setQuestion,
@@ -516,6 +558,7 @@ function WorkshopAiChatDrawer({
         suggestions={suggestions}
         onSelectSuggestion={(text) => void sendQuestion(text)}
         onRetry={(text) => void sendQuestion(text)}
+        onCancel={handleCancelRequest}
         onConfirmAction={(id, action) => void handleConfirmAction(id, action)}
         onDiscardAction={handleDiscardAction}
         onFeedback={handleFeedback}

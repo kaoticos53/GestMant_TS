@@ -31,6 +31,8 @@ export function AiMemoryCard() {
   const vectorizePending = useMutation(api.aiMemory.startVectorizePending);
   const saveFact = useMutation(api.aiMemory.saveFact);
   const deleteFact = useMutation(api.aiMemory.deleteFact);
+  const setMailboxExcluded = useMutation(api.aiMemory.setMyMailboxAiExcluded);
+  const availability = useQuery(api.ai.availability, {});
 
   const [startingWorkshop, setStartingWorkshop] = useState(false);
   const [startingVectors, setStartingVectors] = useState(false);
@@ -308,6 +310,45 @@ export function AiMemoryCard() {
               )}
             </div>
           )}
+
+          <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="font-medium text-foreground">
+                  Privacidad e IA
+                </p>
+                <p>
+                  Solo se envían a DeepSeek los fragmentos necesarios para
+                  responder a cada consulta.
+                </p>
+              </div>
+              {availability?.canViewMailbox && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={availability.aiMailboxExcluded ? "secondary" : "outline"}
+                  className="h-7 text-xs"
+                  onClick={async () => {
+                    try {
+                      const next = !availability.aiMailboxExcluded;
+                      await setMailboxExcluded({ excluded: next });
+                      toast.success(
+                        next
+                          ? "Tu buzón ha quedado excluido de la IA."
+                          : "Tu buzón vuelve a estar disponible para tu asistente IA.",
+                      );
+                    } catch (err) {
+                      toast.error(getErrorMessage(err));
+                    }
+                  }}
+                >
+                  {availability.aiMailboxExcluded
+                    ? "Incluir mi buzón en IA"
+                    : "Excluir mi buzón de IA"}
+                </Button>
+              )}
+            </div>
+          </div>
 
           {deleteTarget && (
             <DestructiveConfirmDialog

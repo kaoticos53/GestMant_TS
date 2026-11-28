@@ -29,7 +29,7 @@ import {
   type AiMemoryModule,
   type MemoryChunkDraft,
 } from "../lib/ai/memory";
-import { readAccount, requireMailboxMember } from "./mailAccounts";
+import { requireMailboxMember } from "./mailAccounts";
 import { memberStatus, requireAdmin } from "./permissions";
 import { isAdminUser } from "../lib/roles";
 import { safeSlice } from "../lib/text";
@@ -378,22 +378,38 @@ async function executeMailboxRebuild(
   ctx: MutationCtx,
   userId: Id<"users">,
 ): Promise<number> {
-  const account = await readAccount(ctx, userId);
-  if (!account) return 0;
-
-  const [existing, headers] = await Promise.all([
+  const [user, accounts, existing] = await Promise.all([
+    ctx.db.get(userId),
+    ctx.db
+      .query("mailAccounts")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect(),
     ctx.db
       .query("aiKnowledgeChunks")
       .withIndex("by_owner", (q) =>
         q.eq("ownerUserId", userId).eq("module", "mailbox"),
       )
       .collect(),
-    ctx.db
-      .query("mailHeaders")
-      .withIndex("by_account", (q) => q.eq("accountId", account._id))
-      .order("desc")
-      .take(400),
   ]);
+
+  if (user?.aiMailboxExcluded || accounts.length === 0) {
+    return await applyMemoryChunkDiff(ctx, existing, [], userId);
+  }
+
+  const perAccountLimit = Math.max(80, Math.floor(400 / accounts.length));
+  const headerGroups = await Promise.all(
+    accounts.map((acc) =>
+      ctx.db
+        .query("mailHeaders")
+        .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+        .order("desc")
+        .take(perAccountLimit),
+    ),
+  );
+  const headers = headerGroups
+    .flat()
+    .sort((a, b) => b.date - a.date)
+    .slice(0, 400);
 
   const desired: MemoryChunkDraft[] = [];
   for (const h of headers) {
@@ -412,6 +428,88 @@ async function executeMailboxRebuild(
 
   return await applyMemoryChunkDiff(ctx, existing, desired, userId);
 }
+
+/** Permite al usuario excluir o incluir su buzón de correo en la indexación IA. */
+export const setMyMailboxAiExcluded = mutation({
+  args: { excluded: v.boolean() },
+  handler: async (ctx, args) => {
+    const user = await requireMailboxMember(ctx);
+    await ctx.db.patch(user._id, { aiMailboxExcluded: args.excluded });
+    if (args.excluded) {
+      await executeMailboxRebuild(ctx, user._id);
+    }
+    return { excluded: args.excluded };
+  },
+});
+
+/** Sincronización incremental de un único registro (petición, compra o incidencia). */
+export const syncEntityChunk = internalMutation({
+  args: {
+    module: v.union(
+      v.literal("incidents"),
+      v.literal("requests"),
+      v.literal("purchasing"),
+    ),
+    entityId: v.string(),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    const existing = await ctx.db
+      .query("aiKnowledgeChunks")
+      .withIndex("by_entity", (q) =>
+        q.eq("module", args.module).eq("entityId", args.entityId),
+      )
+      .collect();
+
+    let draft: MemoryChunkDraft | null = null;
+    if (args.module === "incidents") {
+      const id = ctx.db.normalizeId("incidents", args.entityId);
+      const inc = id ? await ctx.db.get(id) : null;
+      if (inc && inc.deletedAt === undefined && inc.archivedAt === undefined) {
+        draft = formatIncidentChunk({
+          id: inc._id,
+          reference: inc.reference,
+          status: inc.status,
+          severity: inc.severity,
+          equipmentKind: inc.equipmentKind,
+          model: inc.model,
+          serialNumber: inc.serialNumber,
+          description: richDocToPlainText(inc.description),
+          resolution: inc.resolvedNote
+            ? richDocToPlainText(inc.resolvedNote)
+            : undefined,
+        });
+      }
+    } else if (args.module === "requests") {
+      const id = ctx.db.normalizeId("partRequests", args.entityId);
+      const req = id ? await ctx.db.get(id) : null;
+      if (req && req.deletedAt === undefined && req.archivedAt === undefined) {
+        draft = formatRequestChunk({
+          id: req._id,
+          reference: req.reference,
+          status: req.status,
+          priority: req.priority,
+          requesterName: req.requesterName,
+          equipment: req.equipment,
+          linesSummary: req.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
+        });
+      }
+    } else {
+      const id = ctx.db.normalizeId("purchaseOrders", args.entityId);
+      const po = id ? await ctx.db.get(id) : null;
+      if (po) {
+        draft = formatPurchaseOrderChunk({
+          id: po._id,
+          reference: po.reference,
+          status: po.status,
+          supplier: po.supplier,
+          linesSummary: po.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
+        });
+      }
+    }
+
+    await applyMemoryChunkDiff(ctx, existing, draft ? [draft] : []);
+  },
+});
 
 export const rebuildMyMailboxIndex = mutation({
   args: {},

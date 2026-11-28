@@ -171,17 +171,14 @@ export function matchCatalogEquipmentModel(
   return undefined;
 }
 
-function parseProposedAction(raw: unknown): AiProposedAction | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const obj = raw as Record<string, unknown>;
-  if (obj.kind !== "create_part_request") return undefined;
-  const title =
-    typeof obj.title === "string" && obj.title.trim() !== ""
-      ? obj.title.trim()
-      : "Petición de repuesto propuesta";
-  if (!Array.isArray(obj.lines) || obj.lines.length === 0) return undefined;
-  const lines: AiProposedAction["lines"] = [];
-  for (const item of obj.lines.slice(0, 12)) {
+function parseProposedLines(rawLines: unknown): Array<{
+  code?: string;
+  name: string;
+  quantity: number;
+}> {
+  if (!Array.isArray(rawLines)) return [];
+  const lines: Array<{ code?: string; name: string; quantity: number }> = [];
+  for (const item of rawLines.slice(0, 12)) {
     if (!item || typeof item !== "object") continue;
     const row = item as Record<string, unknown>;
     const name = typeof row.name === "string" ? row.name.trim() : "";
@@ -196,6 +193,72 @@ function parseProposedAction(raw: unknown): AiProposedAction | undefined {
         : undefined;
     lines.push({ ...(code ? { code } : {}), name, quantity });
   }
+  return lines;
+}
+
+function parseProposedAction(raw: unknown): AiProposedAction | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.kind === "create_incident") {
+    const description =
+      typeof obj.description === "string" ? obj.description.trim() : "";
+    if (!description) return undefined;
+    const prio =
+      obj.priority === "low" ||
+      obj.priority === "medium" ||
+      obj.priority === "high" ||
+      obj.priority === "urgent"
+        ? obj.priority
+        : "medium";
+    return {
+      kind: "create_incident",
+      title:
+        typeof obj.title === "string" && obj.title.trim() !== ""
+          ? obj.title.trim()
+          : "Nueva incidencia propuesta",
+      ...(typeof obj.equipmentKind === "string" && obj.equipmentKind.trim() !== ""
+        ? { equipmentKind: obj.equipmentKind.trim() }
+        : {}),
+      ...(typeof obj.model === "string" && obj.model.trim() !== ""
+        ? { model: obj.model.trim() }
+        : {}),
+      ...(typeof obj.serialNumber === "string" && obj.serialNumber.trim() !== ""
+        ? { serialNumber: obj.serialNumber.trim() }
+        : {}),
+      ...(typeof obj.location === "string" && obj.location.trim() !== ""
+        ? { location: obj.location.trim() }
+        : {}),
+      priority: prio,
+      description,
+    };
+  }
+
+  if (obj.kind === "create_purchase_order") {
+    const supplier =
+      typeof obj.supplier === "string" ? obj.supplier.trim() : "";
+    const lines = parseProposedLines(obj.lines);
+    if (!supplier || lines.length === 0) return undefined;
+    return {
+      kind: "create_purchase_order",
+      title:
+        typeof obj.title === "string" && obj.title.trim() !== ""
+          ? obj.title.trim()
+          : `Orden de compra propuesta (${supplier})`,
+      supplier,
+      ...(typeof obj.notes === "string" && obj.notes.trim() !== ""
+        ? { notes: obj.notes.trim() }
+        : {}),
+      lines,
+    };
+  }
+
+  if (obj.kind !== "create_part_request") return undefined;
+  const title =
+    typeof obj.title === "string" && obj.title.trim() !== ""
+      ? obj.title.trim()
+      : "Petición de repuesto propuesta";
+  const lines = parseProposedLines(obj.lines);
   if (lines.length === 0) return undefined;
   return {
     kind: "create_part_request",

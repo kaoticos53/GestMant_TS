@@ -15,6 +15,7 @@ import { useAction } from "convex/react";
 import { Loader2, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { AiMarkdownMessage } from "@/components/ai/AiMarkdownMessage";
 
 const EXAMPLE_QUESTIONS = [
   "¿Qué modelos acumulan más incidencias abiertas o repetidas?",
@@ -36,7 +37,9 @@ export function IncidentAiAssistantDialog({
   const askIncidents = useAction(api.ai.askIncidents);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<IncidentQaAnswer | null>(null);
+  const [history, setHistory] = useState<
+    Array<{ question: string; answer: IncidentQaAnswer }>
+  >([]);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -46,7 +49,8 @@ export function IncidentAiAssistantDialog({
     setLoading(true);
     try {
       const response = await askIncidents({ question: trimmed });
-      setResult(response);
+      setHistory((prev) => [...prev, { question: trimmed, answer: response }]);
+      setQuestion("");
     } catch (error) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -109,28 +113,38 @@ export function IncidentAiAssistantDialog({
           </div>
         </form>
 
-        {result && (
-          <div className="space-y-3 rounded-lg border bg-muted/30 p-4 text-sm">
-            <p className="whitespace-pre-wrap leading-relaxed">{result.answer}</p>
-            {result.citedReferences.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Incidencias citadas:
-                </span>
-                {result.citedReferences.map((ref) => (
-                  <Button
-                    key={ref}
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="h-6 px-2 font-mono text-xs"
-                    onClick={() => onOpenIncident(ref)}
-                  >
-                    {ref}
-                  </Button>
-                ))}
+        {history.length > 0 && (
+          <div className="space-y-3">
+            {history.map((turn, index) => (
+              <div
+                key={`${turn.question}-${index}`}
+                className="space-y-2.5 rounded-lg border bg-muted/30 p-4 text-sm"
+              >
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {turn.question}
+                </p>
+                <AiMarkdownMessage content={turn.answer.answer} />
+                {turn.answer.citedReferences.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Incidencias citadas:
+                    </span>
+                    {turn.answer.citedReferences.map((ref) => (
+                      <Button
+                        key={ref}
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-6 px-2 font-mono text-xs"
+                        onClick={() => onOpenIncident(ref)}
+                      >
+                        {ref}
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
+            ))}
           </div>
         )}
       </DialogContent>

@@ -342,6 +342,28 @@ export function AiSettingsCard() {
             </div>
 
             <div className="space-y-1.5">
+              <Label htmlFor="ai-monthly-budget">
+                Presupuesto mensual de tokens (0 = sin límite)
+              </Label>
+              <Input
+                id="ai-monthly-budget"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={10000}
+                value={String(formData.monthlyTokenBudget)}
+                onChange={(e) => {
+                  const parsed = Number.parseInt(e.target.value, 10);
+                  setFormData((prev) => ({
+                    ...prev,
+                    monthlyTokenBudget:
+                      Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                  }));
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <Label>Roles con acceso a la IA (vacío = todos activos)</Label>
               <div className="flex flex-wrap gap-3 pt-1">
                 {roleOptions.map((role) => (

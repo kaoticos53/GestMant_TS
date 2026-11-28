@@ -433,16 +433,25 @@ export const queryMailbox = internalQuery({
     tag: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const account = await ctx.db
+    const user = await ctx.db.get(args.userId);
+    if (user?.aiMailboxExcluded) return [];
+
+    const accounts = await ctx.db
       .query("mailAccounts")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
-      .first();
-    if (!account) return [];
-
-    const headers = await ctx.db
-      .query("mailHeaders")
-      .withIndex("by_account", (q) => q.eq("accountId", account._id))
       .collect();
+    if (accounts.length === 0) return [];
+
+    const headerLists = await Promise.all(
+      accounts.map((acc) =>
+        ctx.db
+          .query("mailHeaders")
+          .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+          .order("desc")
+          .take(250),
+      ),
+    );
+    const headers = headerLists.flat();
 
     const q = args.query ?? "";
     const tagFilter = args.tag?.trim();
