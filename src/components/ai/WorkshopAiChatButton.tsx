@@ -4,11 +4,12 @@ import { api } from "@/convex/_generated/api";
 import {
   AI_VARIABLE_CATALOG,
   buildRoleChatSuggestions,
+  type AiProposedAction,
   type WorkshopChatTurn,
 } from "@/lib/ai";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/workshop";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Bug,
   Loader2,
@@ -36,6 +37,30 @@ type ChatEntry = AiChatEntry;
 const MIN_PANEL_WIDTH = 320;
 const DEFAULT_PANEL_WIDTH = 420;
 const MAX_PANEL_WIDTH = 760;
+const CHAT_STORAGE_KEY = "pulso-ai-chat-history-v1";
+
+function loadSavedEntries(): ChatEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ChatEntry =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as ChatEntry).id === "string" &&
+          typeof (item as ChatEntry).content === "string" &&
+          ((item as ChatEntry).role === "user" ||
+            (item as ChatEntry).role === "assistant"),
+      )
+      .slice(-20);
+  } catch {
+    return [];
+  }
+}
 
 function clampPanelWidth(width: number): number {
   const viewportCap =
@@ -80,15 +105,17 @@ function useWorkshopAiChatController({
 }: WorkshopAiChatOptions) {
   const availability = useQuery(api.ai.availability, enabled ? {} : "skip");
   const askWorkshop = useAction(api.ai.askWorkshop);
+  const createPartRequest = useMutation(api.partRequests.create);
 
   const [open, setOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
   const [debugMode, setDebugMode] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmingActionId, setConfirmingActionId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [entries, setEntries] = useState<ChatEntry[]>([]);
-  const nextIdRef = useRef(0);
+  const [entries, setEntries] = useState<ChatEntry[]>(loadSavedEntries);
+  const nextIdRef = useRef(entries.length);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -217,6 +244,9 @@ function useWorkshopAiChatController({
         usedTools: result.usedTools,
         tables: result.tables,
         debugTrace: result.debugTrace,
+        ...(result.proposedAction
+          ? { proposedAction: result.proposedAction }
+          : {}),
       };
       setEntries((prev) => [...prev, assistantEntry]);
     } catch (error) {
@@ -238,6 +268,87 @@ function useWorkshopAiChatController({
     }
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const toSave = entries
+        .filter((e) => !e.error)
+        .slice(-20)
+        .map((e) => ({
+          id: e.id,
+          role: e.role,
+          content: e.content,
+          citedReferences: e.citedReferences,
+          usedTools: e.usedTools,
+          proposedAction: e.proposedAction,
+          actionStatus: e.actionStatus,
+          feedback: e.feedback,
+        }));
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(toSave));
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [entries]);
+
+  const handleConfirmAction = useCallback(
+    async (entryId: string, action: AiProposedAction) => {
+      if (!availability?.canCreateRequests) {
+        toast.error("Tu rol no tiene permiso para crear peticiones de repuesto.");
+        return;
+      }
+      setConfirmingActionId(entryId);
+      try {
+        const linesText = action.lines
+          .map(
+            (l) =>
+              `- ${l.quantity}× ${l.name}${l.code ? ` (${l.code})` : ""}`,
+          )
+          .join("\n");
+        const description = [linesText, action.notes?.trim()]
+          .filter(Boolean)
+          .join("\n\n");
+        await createPartRequest({
+          requesterName: availability?.userName || "Técnico",
+          equipment: action.equipment,
+          priority: action.priority ?? "normal",
+          description,
+        });
+        setEntries((prev) =>
+          prev.map((e) =>
+            e.id === entryId ? { ...e, actionStatus: "confirmed" } : e,
+          ),
+        );
+        toast.success("Petición de repuesto creada.");
+      } catch (error) {
+        toast.error(getErrorMessage(error));
+      } finally {
+        setConfirmingActionId(null);
+      }
+    },
+    [availability, createPartRequest],
+  );
+
+  const handleDiscardAction = useCallback((entryId: string) => {
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === entryId ? { ...e, actionStatus: "discarded" } : e,
+      ),
+    );
+  }, []);
+
+  const handleFeedback = useCallback(
+    (entryId: string, vote: "up" | "down") => {
+      setEntries((prev) =>
+        prev.map((e) =>
+          e.id === entryId
+            ? { ...e, feedback: e.feedback === vote ? undefined : vote }
+            : e,
+        ),
+      );
+    },
+    [],
+  );
+
   const toggleOpen = useCallback(() => setOpen((prev) => !prev), []);
 
   return {
@@ -251,6 +362,10 @@ function useWorkshopAiChatController({
     setDebugMode,
     confirmClear,
     setConfirmClear,
+    confirmingActionId,
+    handleConfirmAction,
+    handleDiscardAction,
+    handleFeedback,
     suggestions,
     question,
     setQuestion,
@@ -281,6 +396,10 @@ function WorkshopAiChatDrawer({
     setDebugMode,
     confirmClear,
     setConfirmClear,
+    confirmingActionId,
+    handleConfirmAction,
+    handleDiscardAction,
+    handleFeedback,
     suggestions,
     question,
     setQuestion,
@@ -374,7 +493,7 @@ function WorkshopAiChatDrawer({
               onBlur={() => setConfirmClear(false)}
             >
               <Trash2 className="mr-1 size-3.5" />
-              {confirmClear ? "¿Vaciar?" : "Limpiar"}
+              {confirmClear ? "¿Vaciar?" : "Nuevo chat"}
             </Button>
           )}
           <Button
@@ -397,6 +516,10 @@ function WorkshopAiChatDrawer({
         suggestions={suggestions}
         onSelectSuggestion={(text) => void sendQuestion(text)}
         onRetry={(text) => void sendQuestion(text)}
+        onConfirmAction={(id, action) => void handleConfirmAction(id, action)}
+        onDiscardAction={handleDiscardAction}
+        onFeedback={handleFeedback}
+        confirmingActionId={confirmingActionId}
         scrollContainerRef={scrollContainerRef}
         messagesEndRef={messagesEndRef}
       />

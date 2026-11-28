@@ -315,6 +315,22 @@ export const save = mutation({
   handler: async (ctx, args): Promise<AiSettingsPublicView> => {
     const admin = await requireAdmin(ctx, "configurar la IA del taller");
 
+    if (args.taskParams) {
+      const promptEntries = [
+        args.taskParams.label_scanner.customPrompt,
+        args.taskParams.incident_qa.customPrompt,
+        args.taskParams.workshop_chat.customPrompt,
+        args.taskParams.mail_triage?.customPrompt,
+      ];
+      for (const prompt of promptEntries) {
+        if (prompt && prompt.length > 2000) {
+          throw new ConvexError(
+            "Los prompts personalizados no pueden superar los 2000 caracteres.",
+          );
+        }
+      }
+    }
+
     const baseUrl = args.baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL;
     if (!isValidAiBaseUrl(baseUrl)) {
       throw new ConvexError(

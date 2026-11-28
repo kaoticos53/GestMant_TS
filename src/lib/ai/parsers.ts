@@ -1,5 +1,6 @@
 import type {
   AiConfidence,
+  AiProposedAction,
   CatalogModelHint,
   EquipmentLabelExtraction,
   IncidentQaAnswer,
@@ -170,11 +171,51 @@ export function matchCatalogEquipmentModel(
   return undefined;
 }
 
+function parseProposedAction(raw: unknown): AiProposedAction | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind !== "create_part_request") return undefined;
+  const title =
+    typeof obj.title === "string" && obj.title.trim() !== ""
+      ? obj.title.trim()
+      : "Petición de repuesto propuesta";
+  if (!Array.isArray(obj.lines) || obj.lines.length === 0) return undefined;
+  const lines: AiProposedAction["lines"] = [];
+  for (const item of obj.lines.slice(0, 12)) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    const quantity =
+      typeof row.quantity === "number" && Number.isFinite(row.quantity)
+        ? Math.max(1, Math.round(row.quantity))
+        : 1;
+    if (!name) continue;
+    const code =
+      typeof row.code === "string" && row.code.trim() !== ""
+        ? row.code.trim()
+        : undefined;
+    lines.push({ ...(code ? { code } : {}), name, quantity });
+  }
+  if (lines.length === 0) return undefined;
+  return {
+    kind: "create_part_request",
+    title,
+    ...(typeof obj.equipment === "string" && obj.equipment.trim() !== ""
+      ? { equipment: obj.equipment.trim() }
+      : {}),
+    priority: obj.priority === "urgent" ? "urgent" : "normal",
+    ...(typeof obj.notes === "string" && obj.notes.trim() !== ""
+      ? { notes: obj.notes.trim() }
+      : {}),
+    lines,
+  };
+}
+
 function parseCitedQaResponse(
   raw: string,
   validReferences: ReadonlySet<string>,
   invalidMessage: string,
-): { ok: true; value: IncidentQaAnswer } | { ok: false; error: string } {
+): { ok: true; value: WorkshopQaAnswer } | { ok: false; error: string } {
   const obj = extractJsonObject(raw);
   if (obj === null || typeof obj.answer !== "string") {
     return {
@@ -189,7 +230,15 @@ function parseCitedQaResponse(
   const citedReferences = cleanStringArray(obj.citedReferences).filter((ref) =>
     validReferences.has(ref),
   );
-  return { ok: true, value: { answer, citedReferences } };
+  const proposedAction = parseProposedAction(obj.proposedAction);
+  return {
+    ok: true,
+    value: {
+      answer,
+      citedReferences,
+      ...(proposedAction ? { proposedAction } : {}),
+    },
+  };
 }
 
 /** Valida la respuesta del asistente de incidencias filtrando referencias existentes. */

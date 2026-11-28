@@ -237,12 +237,26 @@ export interface AiResultTable {
   }>;
 }
 
+export interface AiProposedAction {
+  kind: "create_part_request";
+  title: string;
+  equipment?: string;
+  priority?: "normal" | "urgent";
+  notes?: string;
+  lines: Array<{
+    code?: string;
+    name: string;
+    quantity: number;
+  }>;
+}
+
 export interface WorkshopQaAnswer {
   answer: string;
   citedReferences: string[];
   usedTools?: string[];
   tables?: AiResultTable[];
   debugTrace?: AiDebugTraceEntry[];
+  proposedAction?: AiProposedAction;
 }
 
 export type AiMessageContentPart =

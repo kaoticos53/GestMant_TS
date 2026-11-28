@@ -117,27 +117,36 @@ async function postChatCompletion(
   const startedAt = Date.now();
 
   let response: Response;
-  try {
-    response = await fetch(endpoint, {
+  const bodyPayload = JSON.stringify({
+    model: config.model,
+    messages: config.messages,
+    temperature: config.temperature ?? 0.1,
+    max_tokens: config.maxTokens ?? 1200,
+    ...(options.withJsonFormat
+      ? { response_format: { type: "json_object" } }
+      : {}),
+    ...(payloadTools && payloadTools.length > 0
+      ? { tools: payloadTools, tool_choice: "auto" }
+      : {}),
+  });
+
+  const doFetch = () =>
+    fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.apiKey}`,
       },
-      body: JSON.stringify({
-        model: config.model,
-        messages: config.messages,
-        temperature: config.temperature ?? 0.1,
-        max_tokens: config.maxTokens ?? 1200,
-        ...(options.withJsonFormat
-          ? { response_format: { type: "json_object" } }
-          : {}),
-        ...(payloadTools && payloadTools.length > 0
-          ? { tools: payloadTools, tool_choice: "auto" }
-          : {}),
-      }),
+      body: bodyPayload,
       signal: AbortSignal.timeout(DEEPSEEK_TIMEOUT_MS),
     });
+
+  try {
+    response = await doFetch();
+    if (response.status === 429 || response.status >= 500) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      response = await doFetch();
+    }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new ConvexError(

@@ -7,11 +7,14 @@ import {
   Loader2,
   RotateCcw,
   Table2,
+  ThumbsDown,
+  ThumbsUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   aiToolLabel,
   type AiDebugTraceEntry,
+  type AiProposedAction,
   type AiResultTable,
   type WorkshopChatTurn,
 } from "@/lib/ai";
@@ -27,6 +30,9 @@ export interface AiChatEntry extends WorkshopChatTurn {
   usedTools?: string[];
   tables?: AiResultTable[];
   debugTrace?: AiDebugTraceEntry[];
+  proposedAction?: AiProposedAction;
+  actionStatus?: "confirmed" | "discarded";
+  feedback?: "up" | "down";
 }
 
 export interface AiChatMessagesListProps {
@@ -35,6 +41,10 @@ export interface AiChatMessagesListProps {
   suggestions: readonly string[];
   onSelectSuggestion: (text: string) => void;
   onRetry?: (text: string) => void;
+  onConfirmAction?: (entryId: string, action: AiProposedAction) => void;
+  onDiscardAction?: (entryId: string) => void;
+  onFeedback?: (entryId: string, vote: "up" | "down") => void;
+  confirmingActionId?: string | null;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   messagesEndRef: RefObject<HTMLDivElement | null>;
 }
@@ -45,6 +55,10 @@ export function AiChatMessagesList({
   suggestions,
   onSelectSuggestion,
   onRetry,
+  onConfirmAction,
+  onDiscardAction,
+  onFeedback,
+  confirmingActionId,
   scrollContainerRef,
   messagesEndRef,
 }: AiChatMessagesListProps) {
@@ -120,8 +134,97 @@ export function AiChatMessagesList({
                     </Button>
                   </div>
                 )}
+                {!entry.error && entry.proposedAction && (
+                  <div className="mt-2.5 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        {entry.proposedAction.title}
+                      </span>
+                      {entry.actionStatus === "confirmed" && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Petición creada
+                        </span>
+                      )}
+                      {entry.actionStatus === "discarded" && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          Descartada
+                        </span>
+                      )}
+                    </div>
+                    {entry.proposedAction.equipment && (
+                      <p className="text-muted-foreground">
+                        Equipo: {entry.proposedAction.equipment}
+                      </p>
+                    )}
+                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                      {entry.proposedAction.lines.map((line, i) => (
+                        <li key={`${entry.id}-line-${i}`}>
+                          {line.quantity}× {line.name}
+                          {line.code ? ` (${line.code})` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                    {!entry.actionStatus && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {onConfirmAction && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs"
+                            disabled={confirmingActionId === entry.id}
+                            onClick={() =>
+                              onConfirmAction(entry.id, entry.proposedAction!)
+                            }
+                          >
+                            {confirmingActionId === entry.id
+                              ? "Creando…"
+                              : "Confirmar y crear petición"}
+                          </Button>
+                        )}
+                        {onDiscardAction && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs text-muted-foreground"
+                            disabled={confirmingActionId === entry.id}
+                            onClick={() => onDiscardAction(entry.id)}
+                          >
+                            Descartar
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {!entry.error && (
-                  <div className="mt-1.5 flex justify-end">
+                  <div className="mt-1.5 flex items-center justify-end gap-1">
+                    {onFeedback && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={entry.feedback === "up" ? "secondary" : "ghost"}
+                          aria-label="Respuesta útil"
+                          aria-pressed={entry.feedback === "up"}
+                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                          onClick={() => onFeedback(entry.id, "up")}
+                        >
+                          <ThumbsUp className="size-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={entry.feedback === "down" ? "secondary" : "ghost"}
+                          aria-label="Respuesta mejorable"
+                          aria-pressed={entry.feedback === "down"}
+                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                          onClick={() => onFeedback(entry.id, "down")}
+                        >
+                          <ThumbsDown className="size-3" />
+                        </Button>
+                      </>
+                    )}
                     <Button
                       type="button"
                       size="sm"

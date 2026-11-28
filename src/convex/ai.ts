@@ -86,6 +86,8 @@ export const availability = query({
         capabilities: emptyCapabilities,
         requestsOwnOnly: false,
         canViewMailbox: false,
+        canCreateRequests: false,
+        userName: "",
       };
     }
 
@@ -126,6 +128,8 @@ export const availability = query({
         !grants.decideRequests &&
         Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
+      canCreateRequests: Boolean(grants.createRequests),
+      userName: member.name?.trim() || member.email?.trim() || "Técnico",
     };
   },
 });
@@ -168,6 +172,8 @@ export const activeMemberProfile = internalQuery({
         !grants.decideRequests &&
         Boolean(grants.createRequests),
       canViewMailbox: Boolean(grants.viewMailbox),
+      canCreateRequests: Boolean(grants.createRequests),
+      userName: member.name?.trim() || member.email?.trim() || "Técnico",
     };
   },
 });
@@ -284,7 +290,7 @@ export const labelCatalogContext = internalQuery({
       if (m.brand?.trim()) brandSet.add(m.brand.trim());
     }
 
-  return {
+    return {
       models: models.map((m) => ({
         model: m.model,
         ...(m.brand ? { brand: m.brand } : {}),
@@ -435,11 +441,11 @@ export const incidentsContext = internalQuery({
         reportedAt: item.reportedAt,
         ...(item.resolvedNote
           ? {
-              resolutionNote: truncateWithEllipsis(
-                richDocToPlainText(item.resolvedNote),
-                240,
-              ),
-            }
+            resolutionNote: truncateWithEllipsis(
+              richDocToPlainText(item.resolvedNote),
+              240,
+            ),
+          }
           : {}),
       }));
   },
@@ -544,8 +550,8 @@ export const extractEquipmentLabel = action({
     );
     const existingEquipment = parsed.value.serialNumber
       ? ((await ctx.runQuery(internal.ai.findEquipmentBySerial, {
-          serialNumber: parsed.value.serialNumber,
-        })) ?? undefined)
+        serialNumber: parsed.value.serialNumber,
+      })) ?? undefined)
       : undefined;
     return {
       ...parsed.value,
@@ -1016,14 +1022,14 @@ export const askWorkshop = action({
 
     const openRecordSummary = args.openRecord
       ? ((await ctx.runQuery(internal.ai.openRecordContext, {
-          kind: args.openRecord.kind,
-          id: args.openRecord.id,
-          userId: member.userId,
-          canIncidents: member.capabilities.incidents,
-          canRequests: member.capabilities.requests,
-          requestsOwnOnly: member.requestsOwnOnly,
-          canPurchasing: member.capabilities.purchasing,
-        })) ?? undefined)
+        kind: args.openRecord.kind,
+        id: args.openRecord.id,
+        userId: member.userId,
+        canIncidents: member.capabilities.incidents,
+        canRequests: member.capabilities.requests,
+        requestsOwnOnly: member.requestsOwnOnly,
+        canPurchasing: member.capabilities.purchasing,
+      })) ?? undefined)
       : undefined;
 
     const taskCfg = config.taskParams.workshop_chat;
