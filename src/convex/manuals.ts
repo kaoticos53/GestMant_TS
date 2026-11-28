@@ -32,6 +32,7 @@ import {
 import { secureMutation } from "./_auth/secureMutation";
 import type { IdentityIssue } from "./permissions";
 import { hasCapability } from "./permissions";
+import { scheduleWorkshopMemorySync } from "./aiMemory";
 
 /**
  * Manuales del taller: la documentación de los equipos y de sus modelos.
@@ -391,7 +392,7 @@ export const create = mutation({
       const classification = await validateClassification(ctx, args);
       const now = Date.now();
       const by = actorName(actor);
-      await ctx.db.insert("manuals", {
+      const id = await ctx.db.insert("manuals", {
         title,
         kind: args.kind,
         ...classification,
@@ -412,6 +413,7 @@ export const create = mutation({
         updatedAt: now,
       });
       await adjustDashboardStats(ctx, { manualsTotal: 1 });
+      await scheduleWorkshopMemorySync(ctx, "manuals", id);
     },
   ),
 });
@@ -590,6 +592,7 @@ export const update = mutation({
         // El historial solo crece cuando hay algo que contar.
         ...(entry ? { history: [...(manual.history ?? []), entry] } : {}),
       });
+      await scheduleWorkshopMemorySync(ctx, "manuals", args.id);
     },
   ),
 });
@@ -631,6 +634,7 @@ export const remove = mutation({
       // La copia del correo queda huérfana hasta que venza su plazo: el manual
       // ya no existe y no hay forma de volver a engancharla.
       await markDestinationDeleted(ctx, "manual", args.id, Date.now());
+      await scheduleWorkshopMemorySync(ctx, "manuals", args.id);
     },
   ),
 });

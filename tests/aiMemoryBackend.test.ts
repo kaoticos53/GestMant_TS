@@ -305,4 +305,54 @@ describe("aiMemory (Fase 2)", () => {
     );
     expect(hybridFallback.chunks.map((c) => c.reference)).toEqual(["INC-2024"]);
   });
+
+  test("sincroniza automáticamente entidades individuales, buzones y cron de reconciliación", async () => {
+    const t = backend();
+    const { adminId, incId } = await t.run(async (ctx) => {
+      const adminId = await ctx.db.insert("users", {
+        name: "Admin",
+        email: "admin@taller.es",
+        role: "admin",
+        active: true,
+      });
+      const incId = await ctx.db.insert("incidents", {
+        reference: "INC-AUTO-1",
+        equipmentKind: "Torreta",
+        model: "T-10",
+        description: "Ruido en rodamiento principal",
+        severity: "medium",
+        status: "reported",
+        reportedAt: 100,
+        reporterName: "Luis",
+        history: [],
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      return { adminId, incId };
+    });
+
+    // Sincronización incremental de entidad
+    const ins = await t.mutation(internal.aiMemory.syncWorkshopEntity, {
+      module: "incidents",
+      entityId: incId,
+    });
+    expect(ins.action).toBe("inserted");
+
+    const stats1 = await t
+      .withIdentity({ subject: `${adminId}|s-auto` })
+      .query(api.aiMemory.memoryStats, {});
+    expect(stats1?.workshopChunks).toBe(1);
+
+    // Al retirar la incidencia, syncWorkshopEntity elimina el fragmento
+    await t.run((ctx) => ctx.db.patch(incId, { deletedAt: Date.now() }));
+    const del = await t.mutation(internal.aiMemory.syncWorkshopEntity, {
+      module: "incidents",
+      entityId: incId,
+    });
+    expect(del.action).toBe("deleted");
+
+    // El cron reconcilia taller + cuentas de correo habilitadas
+    const cronRes = await t.mutation(internal.aiMemory.runAutoSyncCron, {});
+    expect(cronRes).toEqual({ workshop: 0, mailbox: 0 });
+  });
 });

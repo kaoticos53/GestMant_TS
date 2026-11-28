@@ -12,6 +12,7 @@ import { syncDashboardStatsIfPresent } from "./_stats/dashboardStats";
 import { resolveCatalogId } from "./_catalogs/resolve";
 import type { IdentityIssue } from "./permissions";
 import { hasAnyCapability, memberOrNull } from "./permissions";
+import { scheduleWorkshopMemorySync } from "./aiMemory";
 
 /** Lo que se le dice a quien no puede tocar el catálogo. */
 const PART_DENY =
@@ -273,6 +274,7 @@ export const create = mutation({
         createdAt: now,
       });
       await syncDashboardStatsIfPresent(ctx);
+      await scheduleWorkshopMemorySync(ctx, "parts", id);
       return id;
     },
   ),
@@ -418,6 +420,7 @@ export const update = mutation({
         });
       }
       await syncDashboardStatsIfPresent(ctx);
+      await scheduleWorkshopMemorySync(ctx, "parts", args.id);
     },
   ),
 });
@@ -467,6 +470,7 @@ export const adjustStock = mutation({
         createdAt: now,
       });
       await syncDashboardStatsIfPresent(ctx);
+      await scheduleWorkshopMemorySync(ctx, "parts", args.id);
     },
   ),
 });
@@ -577,6 +581,7 @@ export const remove = mutation({
       if (!part) throw new ConvexError("El repuesto ya no existe.");
       await ctx.db.delete(args.id);
       await syncDashboardStatsIfPresent(ctx);
+      await scheduleWorkshopMemorySync(ctx, "parts", args.id);
     },
   ),
 });

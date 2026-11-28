@@ -352,13 +352,7 @@ export const runRebuildWorkshopJob = internalMutation({
         updatedAt: doneAt,
         finishedAt: doneAt,
       });
-      const aiCfg = await ctx.db
-        .query("aiSettings")
-        .withIndex("by_key", (q) => q.eq("key", "default"))
-        .unique();
-      if (aiCfg?.embeddingEnabled && aiCfg.embeddingBaseUrl?.trim()) {
-        await ctx.scheduler.runAfter(0, internal.aiMemory.runVectorizePendingJob, {});
-      }
+      await scheduleVectorizeIfEnabled(ctx);
     } catch (error) {
       const doneAt = Date.now();
       await ctx.db.patch(args.jobId, {
@@ -463,13 +457,7 @@ export const runRebuildMailboxJob = internalMutation({
         updatedAt: doneAt,
         finishedAt: doneAt,
       });
-      const aiCfg = await ctx.db
-        .query("aiSettings")
-        .withIndex("by_key", (q) => q.eq("key", "default"))
-        .unique();
-      if (aiCfg?.embeddingEnabled && aiCfg.embeddingBaseUrl?.trim()) {
-        await ctx.scheduler.runAfter(0, internal.aiMemory.runVectorizePendingJob, {});
-      }
+      await scheduleVectorizeIfEnabled(ctx);
     } catch (error) {
       const doneAt = Date.now();
       await ctx.db.patch(args.jobId, {
@@ -1002,6 +990,249 @@ export const saveFact = mutation({
       createdBy: admin._id,
       createdAt: Date.now(),
     });
+  },
+});
+
+async function scheduleVectorizeIfEnabled(ctx: MutationCtx): Promise<void> {
+  const aiCfg = await ctx.db
+    .query("aiSettings")
+    .withIndex("by_key", (q) => q.eq("key", "default"))
+    .unique();
+  if (aiCfg?.embeddingEnabled && aiCfg.embeddingBaseUrl?.trim()) {
+    await ctx.scheduler.runAfter(0, internal.aiMemory.runVectorizePendingJob, {});
+  }
+}
+
+export type SyncableWorkshopModule =
+  | "incidents"
+  | "equipment"
+  | "parts"
+  | "manuals"
+  | "requests"
+  | "purchasing"
+  | "movements";
+
+/** Programa en segundo plano la actualización incremental de un registro en la memoria IA. */
+export async function scheduleWorkshopMemorySync(
+  ctx: MutationCtx,
+  module: SyncableWorkshopModule,
+  entityId: string,
+): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.aiMemory.syncWorkshopEntity, {
+    module,
+    entityId,
+  });
+}
+
+async function buildWorkshopDraft(
+  ctx: MutationCtx,
+  module: SyncableWorkshopModule,
+  entityId: string,
+): Promise<MemoryChunkDraft | null> {
+  switch (module) {
+    case "incidents": {
+      const inc = await ctx.db.get(entityId as Id<"incidents">);
+      if (!inc || inc.deletedAt !== undefined || inc.archivedAt !== undefined) {
+        return null;
+      }
+      return formatIncidentChunk({
+        id: inc._id,
+        reference: inc.reference,
+        status: inc.status,
+        severity: inc.severity,
+        equipmentKind: inc.equipmentKind,
+        model: inc.model,
+        serialNumber: inc.serialNumber,
+        description: inc.description,
+      });
+    }
+    case "equipment": {
+      const eq = await ctx.db.get(entityId as Id<"equipment">);
+      if (!eq) return null;
+      return formatEquipmentChunk({
+        id: eq._id,
+        code: eq.code ?? eq._id,
+        name: eq.name,
+        brand: eq.brand,
+        model: eq.model,
+        serialNumber: eq.serialNumber,
+        location: eq.location,
+        decommissionDate: eq.decommissionDate,
+      });
+    }
+    case "parts": {
+      const part = await ctx.db.get(entityId as Id<"spareParts">);
+      if (!part) return null;
+      return formatPartChunk({
+        id: part._id,
+        code: part.code,
+        name: part.name,
+        category: part.category,
+        stock: part.stock,
+        minStock: part.minStock,
+        unit: part.unit,
+        location: part.location,
+        supplier: part.supplier,
+        partNumber: part.partNumber,
+      });
+    }
+    case "manuals": {
+      const manual = await ctx.db.get(entityId as Id<"manuals">);
+      if (!manual) return null;
+      return {
+        scope: "shared",
+        module: "manuals",
+        entityId: manual._id,
+        reference: manual._id,
+        title: manual.title,
+        compactText: `[Manual | ${manual.type}] ${manual.title}${manual.brand ? ` · ${manual.brand}` : ""}${manual.model ? ` ${manual.model}` : ""}`,
+        tags: [manual.type, manual.brand ?? ""].filter(Boolean),
+      };
+    }
+    case "requests": {
+      const req = await ctx.db.get(entityId as Id<"partRequests">);
+      if (!req || req.deletedAt !== undefined || req.archivedAt !== undefined) {
+        return null;
+      }
+      return formatRequestChunk({
+        id: req._id,
+        reference: req.reference,
+        status: req.status,
+        priority: req.priority,
+        requesterName: req.requesterName,
+        equipment: req.equipment,
+        linesSummary: req.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
+      });
+    }
+    case "purchasing": {
+      const po = await ctx.db.get(entityId as Id<"purchaseOrders">);
+      if (!po) return null;
+      return formatPurchaseOrderChunk({
+        id: po._id,
+        reference: po.reference,
+        status: po.status,
+        supplier: po.supplier,
+        linesSummary: po.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
+      });
+    }
+    case "movements": {
+      const stockMov = await ctx.db.get(entityId as Id<"stockMovements">);
+      if (stockMov) {
+        return formatStockMovementChunk({
+          id: stockMov._id,
+          partCode: stockMov.partCode,
+          partName: stockMov.partName,
+          kind: stockMov.kind,
+          delta: stockMov.delta,
+          actorName: stockMov.actorName,
+          reason: stockMov.reason,
+        });
+      }
+      const eqMov = await ctx.db.get(entityId as Id<"equipmentMovements">);
+      if (eqMov) {
+        return formatEquipmentMovementChunk({
+          id: eqMov._id,
+          equipmentCode: eqMov.equipmentCode,
+          equipmentName: eqMov.equipmentName,
+          kind: eqMov.kind,
+          fromLocation: eqMov.fromLocation,
+          toLocation: eqMov.toLocation,
+          actorName: eqMov.actorName,
+          note: eqMov.note,
+        });
+      }
+      return null;
+    }
+  }
+}
+
+export const syncWorkshopEntity = internalMutation({
+  args: {
+    module: v.union(
+      v.literal("incidents"),
+      v.literal("equipment"),
+      v.literal("parts"),
+      v.literal("manuals"),
+      v.literal("requests"),
+      v.literal("purchasing"),
+      v.literal("movements"),
+    ),
+    entityId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("aiKnowledgeChunks")
+      .withIndex("by_entity", (q) =>
+        q.eq("module", args.module).eq("entityId", args.entityId),
+      )
+      .first();
+
+    const draft = await buildWorkshopDraft(ctx, args.module, args.entityId);
+    if (!draft) {
+      if (existing) {
+        await ctx.db.delete(existing._id);
+      }
+      return { action: existing ? "deleted" : "noop" };
+    }
+
+    const now = Date.now();
+    if (!existing) {
+      await ctx.db.insert("aiKnowledgeChunks", {
+        ...draft,
+        updatedAt: now,
+      });
+      await scheduleVectorizeIfEnabled(ctx);
+      return { action: "inserted" };
+    }
+
+    const sameTags =
+      existing.tags.length === draft.tags.length &&
+      existing.tags.every((t, i) => t === draft.tags[i]);
+    if (
+      existing.reference === draft.reference &&
+      existing.title === draft.title &&
+      existing.compactText === draft.compactText &&
+      sameTags
+    ) {
+      return { action: "noop" };
+    }
+
+    const textChanged = existing.compactText !== draft.compactText;
+    await ctx.db.patch(existing._id, {
+      ...draft,
+      updatedAt: now,
+      ...(textChanged ? { embedding: undefined } : {}),
+    });
+    if (textChanged || existing.embedding === undefined) {
+      await scheduleVectorizeIfEnabled(ctx);
+    }
+    return { action: "updated" };
+  },
+});
+
+export const syncMailboxUser = internalMutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const indexed = await executeMailboxRebuild(ctx, args.userId);
+    await scheduleVectorizeIfEnabled(ctx);
+    return { indexed };
+  },
+});
+
+export const runAutoSyncCron = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const workshop = await executeWorkshopRebuild(ctx);
+    const accounts = await ctx.db.query("mailAccounts").collect();
+    const seenUsers = new Set<Id<"users">>();
+    let mailbox = 0;
+    for (const acc of accounts) {
+      if (!acc.enabled || seenUsers.has(acc.userId)) continue;
+      seenUsers.add(acc.userId);
+      mailbox += await executeMailboxRebuild(ctx, acc.userId);
+    }
+    await scheduleVectorizeIfEnabled(ctx);
+    return { workshop, mailbox };
   },
 });
 

@@ -151,6 +151,7 @@ export const saveFolder = internalMutation({
     const now = Date.now();
     const seen = new Set(args.headers.map((header) => header.messageId));
 
+    let mailIndexDirty = false;
     for (const header of args.headers) {
       const existing = await ctx.db
         .query("mailHeaders")
@@ -182,12 +183,14 @@ export const saveFolder = internalMutation({
             ...record,
             deletedRemoteAt: undefined,
           });
+          mailIndexDirty = true;
         }
       } else {
         await ctx.db.insert("mailHeaders", {
           ...record,
           bodyState: "none",
         });
+        mailIndexDirty = true;
       }
     }
 
@@ -204,6 +207,7 @@ export const saveFolder = internalMutation({
         .first();
       if (existing && existing.deletedRemoteAt === undefined) {
         await ctx.db.patch(existing._id, { deletedRemoteAt: now });
+        mailIndexDirty = true;
       }
     }
 
@@ -222,7 +226,14 @@ export const saveFolder = internalMutation({
         row.deletedRemoteAt === undefined
       ) {
         await ctx.db.patch(row._id, { deletedRemoteAt: now });
+        mailIndexDirty = true;
       }
+    }
+
+    if (mailIndexDirty) {
+      await ctx.scheduler.runAfter(0, internal.aiMemory.syncMailboxUser, {
+        userId: user._id,
+      });
     }
 
     const folder = await ctx.db

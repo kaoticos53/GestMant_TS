@@ -29,6 +29,7 @@ import {
   syncDashboardStatsIfPresent,
 } from "./_stats/dashboardStats";
 import { markDestinationDeleted } from "./_mailShares/orphans";
+import { scheduleWorkshopMemorySync } from "./aiMemory";
 
 /** El inventario de equipos requiere sesión iniciada. */
 async function requireUser(ctx: QueryCtx) {
@@ -337,6 +338,7 @@ export const create = mutation({
       });
       await linkMatchingIncidents(ctx, id);
       await adjustDashboardStats(ctx, { equipmentTotal: 1 });
+      await scheduleWorkshopMemorySync(ctx, "equipment", id);
       return id;
     },
   ),
@@ -441,6 +443,7 @@ export const update = mutation({
       }
       await linkMatchingIncidents(ctx, args.id);
       await syncEquipmentOperationalState(ctx, args.id, now);
+      await scheduleWorkshopMemorySync(ctx, "equipment", args.id);
     },
   ),
 });
@@ -781,6 +784,7 @@ export const remove = mutation({
       // La copia del correo no se purga en el acto: queda huérfana siete días
       // en la papelera administrativa, porque su ficha ya no existe.
       await markDestinationDeleted(ctx, "equipment", args.id, Date.now());
+      await scheduleWorkshopMemorySync(ctx, "equipment", args.id);
     },
   ),
 });

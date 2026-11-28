@@ -1,6 +1,7 @@
 import { computeStockDelta, type EquipmentMovementKind, type StockMovementKind } from "../../lib/movements";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { scheduleWorkshopMemorySync } from "../aiMemory";
 
 export async function recordStockMovement(
   ctx: MutationCtx,
@@ -27,7 +28,7 @@ export async function recordStockMovement(
   }
 
   const delta = change ? change.delta : args.nextStock - args.previousStock;
-  await ctx.db.insert("stockMovements", {
+  const id = await ctx.db.insert("stockMovements", {
     sparePartId: args.sparePartId,
     partCode: args.partCode,
     partName: args.partName,
@@ -41,6 +42,7 @@ export async function recordStockMovement(
     actorName: args.actorName.trim() || "Sistema",
     createdAt: args.createdAt ?? Date.now(),
   });
+  await scheduleWorkshopMemorySync(ctx, "movements", id);
 }
 
 export async function recordEquipmentMovement(
@@ -60,7 +62,7 @@ export async function recordEquipmentMovement(
     createdAt?: number;
   },
 ): Promise<void> {
-  await ctx.db.insert("equipmentMovements", {
+  const id = await ctx.db.insert("equipmentMovements", {
     equipmentId: args.equipmentId,
     ...(args.equipmentCode ? { equipmentCode: args.equipmentCode } : {}),
     equipmentName: args.equipmentName,
@@ -78,4 +80,5 @@ export async function recordEquipmentMovement(
     actorName: args.actorName.trim() || "Sistema",
     createdAt: args.createdAt ?? Date.now(),
   });
+  await scheduleWorkshopMemorySync(ctx, "movements", id);
 }

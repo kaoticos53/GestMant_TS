@@ -5,6 +5,7 @@ import { logSecurityEvent, notifySecurityAlert } from "./audit";
 import { scheduleReporterEmail, scheduleStaffEmail } from "./incidentMail";
 import { notifyUsers } from "./notify";
 import { moderatorIds } from "./permissions";
+import { scheduleWorkshopMemorySync } from "./aiMemory";
 import { freePublicCode } from "./publicCodes";
 import { freeReference } from "./references";
 import { assertReportImages } from "./reportUploads";
@@ -174,6 +175,7 @@ export async function registerIncidentIntake(
   if (incident) {
     await scheduleStaffEmail(ctx, incident, INCIDENT_INTAKE_NOTICE);
   }
+  await scheduleWorkshopMemorySync(ctx, "incidents", incidentId);
 
   return { reference, code: publicCode };
 }

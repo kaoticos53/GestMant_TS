@@ -18,6 +18,7 @@ import { scheduleReporterEmail, scheduleStaffEmail } from "./incidentMail";
 import { resolveCatalogId } from "./_catalogs/resolve";
 import { syncEquipmentOperationalState } from "./_inventory/equipmentState";
 import { registerIncidentIntake } from "./incidentIntake";
+import { scheduleWorkshopMemorySync } from "./aiMemory";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
 import { notifyUsers } from "./notify";
 import { admitPublicLookup } from "./publicLookupLimits";
@@ -804,6 +805,7 @@ export const verify = mutation({
       );
       await scheduleReporterEmail(ctx, incident, status);
       await scheduleStaffEmail(ctx, incident, status);
+      await scheduleWorkshopMemorySync(ctx, "incidents", args.incidentId);
     },
   ),
 });
@@ -997,6 +999,7 @@ export const close = mutation({
       );
       await scheduleReporterEmail(ctx, incident, status);
       await scheduleStaffEmail(ctx, incident, status);
+      await scheduleWorkshopMemorySync(ctx, "incidents", args.incidentId);
     },
   ),
 });
@@ -1331,6 +1334,7 @@ export const updateEquipment = mutation({
       if (args.equipmentId && args.equipmentId !== incident.equipmentId) {
         await syncEquipmentOperationalState(ctx, args.equipmentId, now);
       }
+      await scheduleWorkshopMemorySync(ctx, "incidents", args.incidentId);
     },
   ),
 });
@@ -1556,6 +1560,7 @@ export const reopen = mutation({
       if (incident.equipmentId) {
         await syncEquipmentOperationalState(ctx, incident.equipmentId);
       }
+      await scheduleWorkshopMemorySync(ctx, "incidents", args.incidentId);
     },
   ),
 });

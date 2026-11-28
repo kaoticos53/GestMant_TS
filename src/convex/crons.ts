@@ -253,4 +253,16 @@ crons.daily(
   {},
 );
 
+/**
+ * Reconciliación automática de memoria IA y embeddings: cada 30 minutos
+ * sincroniza de forma incremental cambios en los módulos del taller y buzones
+ * activos, y vectoriza los fragmentos pendientes si los embeddings están activos.
+ */
+crons.interval(
+  "reconciliar memoria IA y embeddings",
+  { minutes: 30 },
+  internal.aiMemory.runAutoSyncCron,
+  {},
+);
+
 export default crons;
