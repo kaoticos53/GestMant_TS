@@ -2,7 +2,8 @@ import { api } from "@/convex/_generated/api";
 import type { WithdrawnIncidentItem } from "@/convex/_incidents/trash";
 import type { WithdrawnRequestItem } from "@/convex/_partRequests/trash";
 import type { TrashItem } from "@/convex/trash";
-import { formatFileSize, getErrorMessage } from "@/lib/workshop";
+import { useBusyItemAction } from "@/hooks/use-busy-item-action";
+import { formatFileSize } from "@/lib/workshop";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -42,7 +43,7 @@ export function useTrashOperations({
   const restoreRequest = useMutation(api.partRequests.restore);
   const deleteRequestNow = useMutation(api.partRequests.deleteNow);
 
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const { busyId, run } = useBusyItemAction();
   const [deletingEntity, setDeletingEntity] = useState<DeletingEntity | null>(
     null,
   );
@@ -64,79 +65,57 @@ export function useTrashOperations({
 
   /** Recuperar una incidencia de la papelera. */
   const handleRestoreIncident = async (item: WithdrawnIncidentItem) => {
-    setBusyId(item.id);
-    try {
-      await restoreIncident({ incidentId: item.id });
-      toast.success(
-        `Incidencia ${item.reference} recuperada de la papelera`,
-      );
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyId(null);
-    }
+    await run(item.id, () => restoreIncident({ incidentId: item.id }), {
+      onSuccess: () =>
+        toast.success(`Incidencia ${item.reference} recuperada de la papelera`),
+    });
   };
 
   /** Recuperar una petición de la papelera. */
   const handleRestoreRequest = async (item: WithdrawnRequestItem) => {
-    setBusyId(item.id);
-    try {
-      await restoreRequest({ requestId: item.id });
-      toast.success(
-        `Petición ${item.reference} recuperada de la papelera`,
-      );
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyId(null);
-    }
+    await run(item.id, () => restoreRequest({ requestId: item.id }), {
+      onSuccess: () =>
+        toast.success(`Petición ${item.reference} recuperada de la papelera`),
+    });
   };
 
   /** Recuperar o conservar un archivo del almacén. */
   const handleRestoreStorage = async (item: TrashItem) => {
-    setBusyId(item.id);
-    try {
-      const result = await restoreStorage({ id: item.id });
-      toast.success(
-        result.kept
-          ? "Rescatado: se queda en la papelera y ya no se borra solo"
-          : "Recuperada: vuelve al formulario, con la ventana nueva",
-      );
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyId(null);
-    }
+    await run(item.id, () => restoreStorage({ id: item.id }), {
+      onSuccess: (result) =>
+        toast.success(
+          result.kept
+            ? "Rescatado: se queda en la papelera y ya no se borra solo"
+            : "Recuperada: vuelve al formulario, con la ventana nueva",
+        ),
+    });
   };
 
   /** Ejecutar el borrado definitivo de la entidad confirmada. */
   const handleConfirmDelete = async () => {
     if (!deletingEntity) return;
     const target = deletingEntity;
-    setBusyId(target.item.id);
-    try {
-      if (target.type === "incident") {
-        await deleteIncidentNow({ incidentId: target.item.id });
-        toast.success(
-          `Incidencia ${target.item.reference} borrada para siempre`,
-        );
-      } else if (target.type === "request") {
-        await deleteRequestNow({ requestId: target.item.id });
-        toast.success(
-          `Petición ${target.item.reference} borrada para siempre`,
-        );
-      } else {
+    await run(
+      target.item.id,
+      async () => {
+        if (target.type === "incident") {
+          await deleteIncidentNow({ incidentId: target.item.id });
+          return `Incidencia ${target.item.reference} borrada para siempre`;
+        }
+        if (target.type === "request") {
+          await deleteRequestNow({ requestId: target.item.id });
+          return `Petición ${target.item.reference} borrada para siempre`;
+        }
         const result = await deleteStorageNow({ id: target.item.id });
-        toast.success(
-          `Archivo borrado para siempre · ${formatFileSize(result.bytes)}`,
-        );
-      }
-      setDeletingEntity(null);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyId(null);
-    }
+        return `Archivo borrado para siempre · ${formatFileSize(result.bytes)}`;
+      },
+      {
+        onSuccess: (message) => {
+          toast.success(message);
+          setDeletingEntity(null);
+        },
+      },
+    );
   };
 
   return {
