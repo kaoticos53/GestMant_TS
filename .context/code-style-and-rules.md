@@ -111,3 +111,24 @@ src/pages/dashboard/<feature>/
    No confiar en el `Content-Type` ni en la extensión enviada por el navegador. Validar magic bytes (e.g. `%PDF-` en manuales con `looksLikePdf`) y rechazar extensiones peligrosas o tamaños superiores a `MAX_MANUAL_FILE_SIZE`.
 4. **Trazabilidad Inmutable:**  
    Las operaciones administrativas críticas (cambio de roles, activaciones/bajas, vaciado de base de datos) deben registrarse con `logSecurityEvent`. La tabla `securityAuditLog` jamás se incluye en `RESET_TABLES`.
+
+---
+
+## 6. Patrones de Composición, Genéricos y DRY (Estándares Vigentes)
+
+1. **Hooks genéricos reutilizables (evitar `try/catch/toast` o timers duplicados):**
+   - Acciones sobre ítems por ID (`busyId`): usar `useBusyItemAction<TId>()` (`src/hooks/use-busy-item-action.ts`).
+   - Operaciones asíncronas con spinner booleano (exportaciones, descargas): usar `useAsyncToastAction()` (`src/hooks/use-async-toast-action.ts`).
+   - Inputs de búsqueda con *debounce*: usar `useDebouncedSearch(value, delayMs)` (`src/hooks/use-debounced-search.ts`).
+   - Envío de formularios y diálogos: usar `useFormSubmit()` (`src/hooks/use-form-submit.ts`) con la unión discriminada `FormSubmitState` (`idle` | `submitting` | `error`) en lugar de mantener dos estados independientes (`busy` + `error`).
+2. **Principio Abierto/Cerrado (OCP) en despachadores y registros:**
+   - Preferir registros tipados (`Record<Key, ...>`) frente a cadenas `switch`/`if-else` extensibles.
+   - Para reducers basados en uniones discriminadas, usar `ActionHandlerMap` y `dispatchActionMap` (`src/lib/reducer.ts`) evitando `as unknown as`.
+3. **Derivación de tipos e inmutabilidad:**
+   - Derivar DTOs de validadores Convex con `Infer<ReturnType<typeof v.object<typeof args>>>` o `Doc<"tabla">` en lugar de duplicar interfaces manualmente.
+   - Aceptar `readonly T[]` y `ReadonlySet<T>` en funciones puras de exportación o transformación para evitar casts en los hooks consumidores.
+   - En wrappers de elementos HTML nativos (ej. `DetailTitleButton`), extender `ComponentPropsWithoutRef<"button">` en lugar de redeclarar `onClick`, `className`, `title` o `aria-label` a mano.
+4. **Controladores de vista en componentes densos:**
+   - Extraer consultas, paginación y atajos de teclado de vistas complejas a hooks controladores (`useMailboxViewController.ts`, `useMessageViewerController.ts`, `useWorkshopBackupController.ts`).
+5. **Higiene de ESLint:**
+   - Mantener `npm run lint` con **0 errores y 0 warnings** (`eslint.config.js`).

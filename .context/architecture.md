@@ -42,15 +42,25 @@ El sistema combina los principios de **Clean Architecture** (separación estrict
   - `pdf.ts` & `reportPdf/`: Generación de informes PDF y partes de trabajo.
   - `richDoc/`: Transformadores de documentos enriquecidos (TipTap JSON <-> Texto plano).
   - `weeklyReport/`: Agregación y métricas de informes semanales.
+  - `workshopFormatters.ts` & `workshopErrors.ts`: Formateadores puros (`formatDate`, `formatFileSize`, etc.) y mapeo de errores de dominio.
+  - `reducer.ts`: Despachador genérico tipado (`ActionHandlerMap`, `dispatchActionMap`) para uniones discriminadas sin `switch` ni casts dobles.
+  - `backup.ts`: Incluye el contrato `StorageIdResolver` (DIP) para remapeo de adjuntos.
 - **Regla Inviolable:** No puede importar `@convex-dev/*`, `convex/*`, `react` o `react-dom`.
 
 ### `src/convex/` (Capa de Backend Serverless / Infraestructura de Datos)
 - **Propósito:** Persistencia reactiva en base de datos Convex, autorización y endpoints.
 - **Archivos Clave:**
-  - `schema.ts`: Definición de tablas (`incidents`, `spare_parts`, `requests`, `equipment`, `purchase_orders`, etc.), índices y restricciones.
+  - `schema.ts`: Definición única de tablas y estados (protegida por `tests/arquitectura.test.ts` y `tests/storageCleanup.test.ts`).
   - `auth.ts`: Configuración de autenticación (@convex-dev/auth).
-  - Archivos de módulo (`incidents.ts`, `requests.ts`, `equipment.ts`, `purchaseOrders.ts`): Queries (lectura) y Mutations (escritura).
+  - Archivos de módulo (`incidents.ts`, `partRequests.ts`, `purchasing.ts`, `equipment.ts`, `workshopBackup.ts`, `seed.ts`): Fachadas públicas que delegan en submódulos internos (`_incidents/`, `_partRequests/`, `_purchasing/`, `_storage/urls.ts`, `_backup/`, `_seed/sampleData.ts`).
 - **Regla Inviolable:** Las mutations que cambien estados deben validar la transición ejecutando las funciones de `src/lib/*Flow.ts`.
+
+### `src/hooks/` (Hooks Genéricos y Transversales de React)
+- **Propósito:** Primitivos reutilizables con inferencia estricta de TypeScript:
+  - `use-busy-item-action.ts`: Estado `busyId` y manejo uniforme de errores para acciones sobre ítems por ID.
+  - `use-async-toast-action.ts`: Estado booleano `running` y notificación de errores para operaciones asíncronas.
+  - `use-debounced-search.ts`: Búsqueda recortada (`trim`) con *debounce* y limpieza inmediata al vaciar.
+  - `use-form-submit.ts`: Máquina de estados `FormSubmitState` (`idle` | `submitting` | `error`) para formularios y diálogos.
 
 ### `src/pages/dashboard/` (Capa de Presentación / Vistas de Funcionalidad)
 - **Propósito:** Vistas del panel de control organizadas por bounded context:

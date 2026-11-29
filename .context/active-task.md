@@ -165,3 +165,6 @@ página conserve su traza; los metadatos nuevos llevan
 `workshop_backup_recovery_failure` y avisa con enfriamiento; y una prueba de
 gobernanza impide volver al typecheck incompleto. Handover en
 `.context/sessions/2026-11-22-seguimiento-copias-auditoria.md`.
+
+
+**Refactorización Clean / SOLID / Genéricos TS y React (2026-11-29):** consolidación de hooks genéricos (`useBusyItemAction`, `useAsyncToastAction`, `useDebouncedSearch`, `useFormSubmit`), `dispatchActionMap`, registros OCP, contrato `StorageIdResolver`, modularización de `_seed/sampleData.ts` y `workshopFormatters.ts`, limpieza de los 23 warnings de ESLint (`npm run lint` en 0 errores y 0 warnings) y suite completa en verde (`328 passed`). Handover en `.context/sessions/2026-11-29-refactor-clean-solid-ts-react.md`.
