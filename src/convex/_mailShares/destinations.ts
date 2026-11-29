@@ -10,6 +10,47 @@ export interface ResolvedDestination {
   deleted: boolean;
 }
 
+type DestinationResolver = (
+  ctx: QueryCtx,
+  destinationId: string,
+) => Promise<ResolvedDestination>;
+
+const DESTINATION_RESOLVERS: Record<
+  MailShareDestinationType,
+  DestinationResolver
+> = {
+  incident: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"incidents">);
+    if (!row) throw new ConvexError("Esa incidencia ya no existe.");
+    return { reference: row.reference, deleted: row.deletedAt !== undefined };
+  },
+  request: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"partRequests">);
+    if (!row) throw new ConvexError("Esa petición ya no existe.");
+    return { reference: row.reference, deleted: row.deletedAt !== undefined };
+  },
+  equipment: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"equipment">);
+    if (!row) throw new ConvexError("Ese equipo ya no existe.");
+    return { reference: row.code?.trim() || row.name, deleted: false };
+  },
+  manual: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"manuals">);
+    if (!row) throw new ConvexError("Ese manual ya no existe.");
+    return { reference: row.title, deleted: false };
+  },
+  purchaseOrder: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"purchaseOrders">);
+    if (!row) throw new ConvexError("Esa orden de compra ya no existe.");
+    return { reference: row.reference, deleted: false };
+  },
+  purchaseRequest: async (ctx, destinationId) => {
+    const row = await ctx.db.get(destinationId as Id<"purchaseRequests">);
+    if (!row) throw new ConvexError("Esa petición de compra ya no existe.");
+    return { reference: row.reference, deleted: false };
+  },
+};
+
 /**
  * Resuelve la ficha destino de una copia.
  *
@@ -24,36 +65,5 @@ export async function resolveDestination(
   type: MailShareDestinationType,
   destinationId: string,
 ): Promise<ResolvedDestination> {
-  switch (type) {
-    case "incident": {
-      const row = await ctx.db.get(destinationId as Id<"incidents">);
-      if (!row) throw new ConvexError("Esa incidencia ya no existe.");
-      return { reference: row.reference, deleted: row.deletedAt !== undefined };
-    }
-    case "request": {
-      const row = await ctx.db.get(destinationId as Id<"partRequests">);
-      if (!row) throw new ConvexError("Esa petición ya no existe.");
-      return { reference: row.reference, deleted: row.deletedAt !== undefined };
-    }
-    case "equipment": {
-      const row = await ctx.db.get(destinationId as Id<"equipment">);
-      if (!row) throw new ConvexError("Ese equipo ya no existe.");
-      return { reference: row.code?.trim() || row.name, deleted: false };
-    }
-    case "manual": {
-      const row = await ctx.db.get(destinationId as Id<"manuals">);
-      if (!row) throw new ConvexError("Ese manual ya no existe.");
-      return { reference: row.title, deleted: false };
-    }
-    case "purchaseOrder": {
-      const row = await ctx.db.get(destinationId as Id<"purchaseOrders">);
-      if (!row) throw new ConvexError("Esa orden de compra ya no existe.");
-      return { reference: row.reference, deleted: false };
-    }
-    case "purchaseRequest": {
-      const row = await ctx.db.get(destinationId as Id<"purchaseRequests">);
-      if (!row) throw new ConvexError("Esa petición de compra ya no existe.");
-      return { reference: row.reference, deleted: false };
-    }
-  }
+  return await DESTINATION_RESOLVERS[type](ctx, destinationId);
 }

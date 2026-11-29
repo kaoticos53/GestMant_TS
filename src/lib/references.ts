@@ -44,6 +44,12 @@ export const REFERENCE_PREFIX: Record<ReferenceKind, string> = {
 /** Las cifras del número: los ceros de delante son del formato, no del número. */
 const DIGITS = 4;
 
+const PREFIX_TO_KIND = Object.fromEntries(
+  (Object.entries(REFERENCE_PREFIX) as Array<[ReferenceKind, string]>).map(
+    ([kind, prefix]) => [prefix, kind],
+  ),
+) as Record<string, ReferenceKind | undefined>;
+
 /** Una referencia de una serie, ya escrita: «PET-0007». */
 export function formatReference(kind: ReferenceKind, sequence: number): string {
   return `${REFERENCE_PREFIX[kind]}-${String(sequence).padStart(DIGITS, "0")}`;
@@ -60,19 +66,9 @@ export function parseReference(
 ): { kind: ReferenceKind; sequence: number } | null {
   const match = /^([A-Z]+)-(\d+)$/.exec(reference);
   if (match === null) return null;
-  const sequence = Number(match[2]);
-  switch (match[1]) {
-    case REFERENCE_PREFIX.incident:
-      return { kind: "incident", sequence };
-    case REFERENCE_PREFIX.partRequest:
-      return { kind: "partRequest", sequence };
-    case REFERENCE_PREFIX.purchaseRequest:
-      return { kind: "purchaseRequest", sequence };
-    case REFERENCE_PREFIX.purchaseOrder:
-      return { kind: "purchaseOrder", sequence };
-    default:
-      return null;
-  }
+  const kind = PREFIX_TO_KIND[match[1]];
+  if (kind === undefined) return null;
+  return { kind, sequence: Number(match[2]) };
 }
 
 /** El número de una referencia, si es de esta serie; `null` si no lo es. */
