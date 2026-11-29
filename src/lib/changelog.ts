@@ -253,18 +253,16 @@ export function formatReleaseDate(dateStr: string): string {
   }).format(date);
 }
 
+const CHANGE_CATEGORY_LABELS: Record<ChangeCategory, string> = {
+  novedad: "Novedad",
+  mejora: "Mejora",
+  correccion: "Corrección",
+  seguridad: "Seguridad",
+};
+
 /**
  * Etiqueta legible para la categoría del cambio.
  */
 export function getCategoryLabel(category: ChangeCategory): string {
-  switch (category) {
-    case "novedad":
-      return "Novedad";
-    case "mejora":
-      return "Mejora";
-    case "correccion":
-      return "Corrección";
-    case "seguridad":
-      return "Seguridad";
-  }
+  return CHANGE_CATEGORY_LABELS[category];
 }

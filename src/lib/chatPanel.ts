@@ -49,43 +49,40 @@ export function closesListOnOutsideClick(state: ChatPanelState): boolean {
   return state.listOpen && !isModalOpen(state);
 }
 
+type ChatPanelActionHandler<TId extends string> = {
+  [K in ChatPanelAction<TId>["type"]]: (
+    state: ChatPanelState<TId>,
+    action: Extract<ChatPanelAction<TId>, { type: K }>,
+  ) => ChatPanelState<TId>;
+};
+
+const CHAT_PANEL_HANDLERS: ChatPanelActionHandler<string> = {
+  "toggle-list": (state) => ({ ...state, listOpen: !state.listOpen }),
+  dismiss: (state) => ({ ...state, listOpen: false }),
+  "open-thread": (state, action) => ({
+    ...state,
+    listOpen: true,
+    composerOpen: false,
+    thread: action.thread,
+  }),
+  "close-thread": (state) => ({ ...state, listOpen: true, thread: null }),
+  "open-composer": (state) => ({ ...state, composerOpen: true }),
+  "close-composer": (state) => ({ ...state, composerOpen: false }),
+  sent: (state, action) => ({
+    ...state,
+    listOpen: true,
+    composerOpen: false,
+    thread: action.thread,
+  }),
+};
+
 export function chatPanelReducer<TId extends string>(
   state: ChatPanelState<TId>,
   action: ChatPanelAction<TId>,
 ): ChatPanelState<TId> {
-  switch (action.type) {
-    case "toggle-list":
-      return { ...state, listOpen: !state.listOpen };
-
-    case "dismiss":
-      // Solo cierra la lista: el chat abierto no se toca.
-      return { ...state, listOpen: false };
-
-    case "open-thread":
-      // La lista se queda abierta debajo del chat para poder volver a ella.
-      return {
-        ...state,
-        listOpen: true,
-        composerOpen: false,
-        thread: action.thread,
-      };
-
-    case "close-thread":
-      // Al cerrar el chat, la lista vuelve a estar a la vista.
-      return { ...state, listOpen: true, thread: null };
-
-    case "open-composer":
-      return { ...state, composerOpen: true };
-
-    case "close-composer":
-      return { ...state, composerOpen: false };
-
-    case "sent":
-      return {
-        ...state,
-        listOpen: true,
-        composerOpen: false,
-        thread: action.thread,
-      };
-  }
+  const handler = CHAT_PANEL_HANDLERS[action.type] as unknown as (
+    s: ChatPanelState<TId>,
+    a: ChatPanelAction<TId>,
+  ) => ChatPanelState<TId>;
+  return handler(state, action);
 }

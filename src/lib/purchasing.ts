@@ -412,46 +412,67 @@ export const PURCHASE_HISTORY_COLUMNS: Record<
   receivedDate: { label: "F. RECEP." },
 };
 
+type HistoryComparator = (
+  a: PurchaseHistoryRow,
+  b: PurchaseHistoryRow,
+  direction: "asc" | "desc",
+) => number;
+
+const numericHistoryComparator =
+  (
+    key: "position" | "quantity" | "receivedQuantity" | "pendingQuantity",
+  ): HistoryComparator =>
+  (a, b, direction) =>
+    (a[key] - b[key]) * (direction === "asc" ? 1 : -1);
+
+const dateHistoryComparator =
+  (key: "orderedDate" | "receivedDate"): HistoryComparator =>
+  (a, b, direction) => {
+    const fallback = direction === "asc" ? Infinity : -Infinity;
+    const timeA = parseNumericDate(a[key]) ?? fallback;
+    const timeB = parseNumericDate(b[key]) ?? fallback;
+    return (timeA - timeB) * (direction === "asc" ? 1 : -1);
+  };
+
+const textHistoryComparator =
+  (
+    key:
+      | "orderReference"
+      | "solicitudeCode"
+      | "description"
+      | "supplier"
+      | "observations",
+  ): HistoryComparator =>
+  (a, b, direction) =>
+    a[key].localeCompare(b[key], "es", {
+      numeric: true,
+      sensitivity: "base",
+    }) * (direction === "asc" ? 1 : -1);
+
+const PURCHASE_HISTORY_COMPARATORS: Record<
+  PurchaseHistoryColumn,
+  HistoryComparator
+> = {
+  position: numericHistoryComparator("position"),
+  quantity: numericHistoryComparator("quantity"),
+  receivedQuantity: numericHistoryComparator("receivedQuantity"),
+  pendingQuantity: numericHistoryComparator("pendingQuantity"),
+  orderedDate: dateHistoryComparator("orderedDate"),
+  receivedDate: dateHistoryComparator("receivedDate"),
+  orderReference: textHistoryComparator("orderReference"),
+  solicitudeCode: textHistoryComparator("solicitudeCode"),
+  description: textHistoryComparator("description"),
+  supplier: textHistoryComparator("supplier"),
+  observations: textHistoryComparator("observations"),
+};
+
 export function sortPurchaseHistoryRows(
   rows: PurchaseHistoryRow[],
   sort: { column: PurchaseHistoryColumn; direction: "asc" | "desc" } | null,
 ): PurchaseHistoryRow[] {
   if (!sort) return [...rows];
-  const factor = sort.direction === "asc" ? 1 : -1;
-
-  return [...rows].sort((a, b) => {
-    switch (sort.column) {
-      case "position":
-      case "quantity":
-      case "receivedQuantity":
-      case "pendingQuantity":
-        return (a[sort.column] - b[sort.column]) * factor;
-
-      case "orderedDate":
-      case "receivedDate": {
-        const timeA =
-          parseNumericDate(a[sort.column]) ??
-          (sort.direction === "asc" ? Infinity : -Infinity);
-        const timeB =
-          parseNumericDate(b[sort.column]) ??
-          (sort.direction === "asc" ? Infinity : -Infinity);
-        return (timeA - timeB) * factor;
-      }
-
-      case "orderReference":
-      case "solicitudeCode":
-      case "description":
-      case "supplier":
-      case "observations":
-      default:
-        return (
-          a[sort.column].localeCompare(b[sort.column], "es", {
-            numeric: true,
-            sensitivity: "base",
-          }) * factor
-        );
-    }
-  });
+  const comparator = PURCHASE_HISTORY_COMPARATORS[sort.column];
+  return [...rows].sort((a, b) => comparator(a, b, sort.direction));
 }
 
 export interface PurchaseHistoryFilters {

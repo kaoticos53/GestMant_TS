@@ -108,18 +108,16 @@ export const JOB_LOG_FILTERS: { id: JobLogFilter; label: string }[] = [
   { id: "completed", label: "Completados" },
 ];
 
+const JOB_LOG_PREDICATES: Record<JobLogFilter, (status: string) => boolean> = {
+  all: () => true,
+  failed: (status) => status === JOB_STATUS.FAILED,
+  active: isActiveJobStatus,
+  completed: (status) => status === JOB_STATUS.COMPLETED,
+};
+
 /** ¿El trabajo entra en el filtro elegido? Los cancelados solo salen en «Todos». */
 export function matchesJobLogFilter(status: string, filter: JobLogFilter): boolean {
-  switch (filter) {
-    case "failed":
-      return status === JOB_STATUS.FAILED;
-    case "active":
-      return isActiveJobStatus(status);
-    case "completed":
-      return status === JOB_STATUS.COMPLETED;
-    default:
-      return true;
-  }
+  return JOB_LOG_PREDICATES[filter](status);
 }
 
 /** Recuento por filtro, para las pestañas del registro. */
