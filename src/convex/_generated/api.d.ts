@@ -10,7 +10,10 @@
 
 import type * as _ai_client from "../_ai/client.js";
 import type * as _ai_embeddings from "../_ai/embeddings.js";
+import type * as _ai_execution from "../_ai/execution.js";
 import type * as _ai_workshopTools from "../_ai/workshopTools.js";
+import type * as _auth_actor from "../_auth/actor.js";
+import type * as _auth_hash from "../_auth/hash.js";
 import type * as _auth_secretCrypto from "../_auth/secretCrypto.js";
 import type * as _auth_secureMutation from "../_auth/secureMutation.js";
 import type * as _catalogs_resolve from "../_catalogs/resolve.js";
@@ -21,6 +24,7 @@ import type * as _incidents_trash from "../_incidents/trash.js";
 import type * as _inventory_equipmentState from "../_inventory/equipmentState.js";
 import type * as _inventory_movements from "../_inventory/movements.js";
 import type * as _inventory_reservedStock from "../_inventory/reservedStock.js";
+import type * as _mail_auth from "../_mail/auth.js";
 import type * as _mail_cache from "../_mail/cache.js";
 import type * as _mail_deliver from "../_mail/deliver.js";
 import type * as _mail_soap from "../_mail/soap.js";
@@ -108,7 +112,10 @@ import type {
 declare const fullApi: ApiFromModules<{
   "_ai/client": typeof _ai_client;
   "_ai/embeddings": typeof _ai_embeddings;
+  "_ai/execution": typeof _ai_execution;
   "_ai/workshopTools": typeof _ai_workshopTools;
+  "_auth/actor": typeof _auth_actor;
+  "_auth/hash": typeof _auth_hash;
   "_auth/secretCrypto": typeof _auth_secretCrypto;
   "_auth/secureMutation": typeof _auth_secureMutation;
   "_catalogs/resolve": typeof _catalogs_resolve;
@@ -119,6 +126,7 @@ declare const fullApi: ApiFromModules<{
   "_inventory/equipmentState": typeof _inventory_equipmentState;
   "_inventory/movements": typeof _inventory_movements;
   "_inventory/reservedStock": typeof _inventory_reservedStock;
+  "_mail/auth": typeof _mail_auth;
   "_mail/cache": typeof _mail_cache;
   "_mail/deliver": typeof _mail_deliver;
   "_mail/soap": typeof _mail_soap;

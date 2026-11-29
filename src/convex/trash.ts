@@ -17,6 +17,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { secureMutation } from "./_auth/secureMutation";
 import { recordCleanupRun } from "./cleanupLog";
 import { requireCoordinator } from "./permissions";
 import { logSecurityEvent } from "./audit";
@@ -274,45 +275,55 @@ export const settings = query({
  * golpe sería justo lo que no se debe hacer sin querer—. Cada fila dice cuándo se
  * va; lo que cambia es lo que se apunta de aquí en adelante.
  */
-export const setSettings = mutation({
-  args: { days: v.number() },
-  handler: async (ctx, args) => {
-    const user = await requireCoordinator(
-      ctx,
-      "ajustar el plazo de la papelera del almacén",
-    );
-    const days = Math.round(args.days);
-    if (
-      !Number.isFinite(days) ||
-      days < MIN_TRASH_RETENTION_DAYS ||
-      days > MAX_TRASH_RETENTION_DAYS
-    ) {
-      throw new ConvexError(
-        `El plazo de la papelera debe estar entre ${MIN_TRASH_RETENTION_DAYS} y ${MAX_TRASH_RETENTION_DAYS} días.`,
-      );
-    }
+const setTrashSettingsArgs = { days: v.number() };
 
-    const now = Date.now();
-    const by = actorName(user);
-    const row = await ctx.db
-      .query("storageSettings")
-      .withIndex("by_key", (q) => q.eq("key", SETTINGS_KEY))
-      .unique();
-    if (row) {
-      await ctx.db.patch(row._id, {
+export const setSettings = mutation({
+  args: setTrashSettingsArgs,
+  handler: secureMutation(
+    {
+      authorize: async (ctx) => {
+        await requireCoordinator(
+          ctx,
+          "ajustar el plazo de la papelera del almacén",
+        );
+        return null;
+      },
+    },
+    setTrashSettingsArgs,
+    async (ctx, args, user) => {
+      const days = Math.round(args.days);
+      if (
+        !Number.isFinite(days) ||
+        days < MIN_TRASH_RETENTION_DAYS ||
+        days > MAX_TRASH_RETENTION_DAYS
+      ) {
+        throw new ConvexError(
+          `El plazo de la papelera debe estar entre ${MIN_TRASH_RETENTION_DAYS} y ${MAX_TRASH_RETENTION_DAYS} días.`,
+        );
+      }
+
+      const now = Date.now();
+      const by = actorName(user);
+      const row = await ctx.db
+        .query("storageSettings")
+        .withIndex("by_key", (q) => q.eq("key", SETTINGS_KEY))
+        .unique();
+      if (row) {
+        await ctx.db.patch(row._id, {
+          trashRetentionDays: days,
+          updatedAt: now,
+          updatedBy: by,
+        });
+        return;
+      }
+      await ctx.db.insert("storageSettings", {
+        key: SETTINGS_KEY,
         trashRetentionDays: days,
         updatedAt: now,
         updatedBy: by,
       });
-      return;
-    }
-    await ctx.db.insert("storageSettings", {
-      key: SETTINGS_KEY,
-      trashRetentionDays: days,
-      updatedAt: now,
-      updatedBy: by,
-    });
-  },
+    },
+  ),
 });
 
 /**
@@ -327,31 +338,40 @@ export const setSettings = mutation({
  * queda en la papelera marcado como rescatado, que es esta fila la que lo
  * mantiene a salvo.
  */
+const restoreTrashArgs = { id: v.id("trashFiles") };
+
 export const restore = mutation({
-  args: { id: v.id("trashFiles") },
-  handler: async (ctx, args) => {
-    await requireCoordinator(ctx, "recuperar un archivo de la papelera");
+  args: restoreTrashArgs,
+  handler: secureMutation(
+    {
+      authorize: async (ctx) => {
+        await requireCoordinator(ctx, "recuperar un archivo de la papelera");
+        return null;
+      },
+    },
+    restoreTrashArgs,
+    async (ctx, args) => {
+      const row = await ctx.db.get(args.id);
+      if (!row) throw new ConvexError("Ese archivo ya no está en la papelera.");
 
-    const row = await ctx.db.get(args.id);
-    if (!row) throw new ConvexError("Ese archivo ya no está en la papelera.");
+      if (row.ticket !== undefined) {
+        const now = Date.now();
+        await ctx.db.insert("reportUploads", {
+          ticket: row.ticket,
+          storageId: row.storageId,
+          createdAt: now,
+          // Vuelve acreditada: es lo que hace falta para que una incidencia pueda
+          // citarla otra vez.
+          claimedAt: now,
+        });
+        await ctx.db.delete(row._id);
+        return { kept: false };
+      }
 
-    if (row.ticket !== undefined) {
-      const now = Date.now();
-      await ctx.db.insert("reportUploads", {
-        ticket: row.ticket,
-        storageId: row.storageId,
-        createdAt: now,
-        // Vuelve acreditada: es lo que hace falta para que una incidencia pueda
-        // citarla otra vez.
-        claimedAt: now,
-      });
-      await ctx.db.delete(row._id);
-      return { kept: false };
-    }
-
-    await ctx.db.patch(row._id, { kept: true, keptAt: Date.now() });
-    return { kept: true };
-  },
+      await ctx.db.patch(row._id, { kept: true, keptAt: Date.now() });
+      return { kept: true };
+    },
+  ),
 });
 
 /**
@@ -359,28 +379,34 @@ export const restore = mutation({
  * ahora confirma que no quiere. Es la única forma de borrar lo rescatado, que ya
  * no caduca solo.
  */
+const deleteNowArgs = { id: v.id("trashFiles") };
+
 export const deleteNow = mutation({
-  args: { id: v.id("trashFiles") },
-  handler: async (ctx, args) => {
-    const actor = await requireCoordinator(
-      ctx,
-      "borrar un archivo de la papelera",
-    );
+  args: deleteNowArgs,
+  handler: secureMutation(
+    {
+      authorize: async (ctx) => {
+        await requireCoordinator(ctx, "borrar un archivo de la papelera");
+        return null;
+      },
+    },
+    deleteNowArgs,
+    async (ctx, args, actor) => {
+      const row = await ctx.db.get(args.id);
+      if (!row) throw new ConvexError("Ese archivo ya no está en la papelera.");
 
-    const row = await ctx.db.get(args.id);
-    if (!row) throw new ConvexError("Ese archivo ya no está en la papelera.");
+      const file = await ctx.db.system.get("_storage", row.storageId);
+      if (file) await ctx.storage.delete(row.storageId);
+      await ctx.db.delete(row._id);
 
-    const file = await ctx.db.system.get("_storage", row.storageId);
-    if (file) await ctx.storage.delete(row.storageId);
-    await ctx.db.delete(row._id);
+      await logSecurityEvent(ctx, {
+        actorId: actor._id,
+        action: "manual_purge",
+        target: `storage:${row.storageId}`,
+        metadata: { pass: row.pass, size: file?.size ?? row.size },
+      });
 
-    await logSecurityEvent(ctx, {
-      actorId: actor._id,
-      action: "manual_purge",
-      target: `storage:${row.storageId}`,
-      metadata: { pass: row.pass, size: file?.size ?? row.size },
-    });
-
-    return { files: file ? 1 : 0, bytes: file?.size ?? 0 };
-  },
+      return { files: file ? 1 : 0, bytes: file?.size ?? 0 };
+    },
+  ),
 });

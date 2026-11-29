@@ -1,23 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { QueryCtx, mutation, query } from "./_generated/server";
-import { requireActiveMember } from "./_auth/actor";
-import { hasCapability, memberOrNull } from "./permissions";
+import { secureMutation } from "./_auth/secureMutation";
+import { memberOrNull } from "./permissions";
 import { richDocToStore } from "../lib/richDoc";
-
-/** Escrituras: capacidad «manageEquipment» (fail-closed, admin siempre). */
-async function requireManager(ctx: QueryCtx) {
-  const user = await requireActiveMember(
-    ctx,
-    "Debes iniciar sesión para registrar intervenciones.",
-  );
-  if (!(await hasCapability(ctx, user, "manageEquipment"))) {
-    throw new ConvexError(
-      "No tienes permisos para registrar intervenciones. Revisa la configuración de tu rol con el administrador.",
-    );
-  }
-  return user._id;
-}
 
 /** Historial completo, de la intervención más reciente a la más antigua. */
 export const list = query({
@@ -61,63 +47,85 @@ async function validateRecord(
   if (!equipment) throw new ConvexError("El equipo ya no existe.");
 }
 
+const MAINTENANCE_MUTATION_GUARD = {
+  capability: "manageEquipment" as const,
+  identityMessage: "Debes iniciar sesión para registrar intervenciones.",
+  denyMessage:
+    "No tienes permisos para registrar intervenciones. Revisa la configuración de tu rol con el administrador.",
+};
+
 export const create = mutation({
   args: recordArgs,
-  handler: async (ctx, args) => {
-    await requireManager(ctx);
-    await validateRecord(ctx, args);
+  handler: secureMutation(
+    MAINTENANCE_MUTATION_GUARD,
+    recordArgs,
+    async (ctx, args) => {
+      await validateRecord(ctx, args);
 
-    const now = Date.now();
-    // La descripción es la nota de la intervención y se escribe con formato: se
-    // guarda su documento tal cual (y sin restos cuando se queda vacía). Una
-    // nota de antes, en texto plano, se guarda igual que estaba.
-    const description = richDocToStore(args.description);
-    await ctx.db.insert("maintenanceRecords", {
-      equipmentId: args.equipmentId,
-      kind: args.kind,
-      title: args.title.trim(),
-      ...(description ? { description } : {}),
-      performedAt: args.performedAt,
-      ...(args.technician?.trim() ? { technician: args.technician.trim() } : {}),
-      ...(args.requestId ? { requestId: args.requestId } : {}),
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
+      const now = Date.now();
+      // La descripción es la nota de la intervención y se escribe con formato: se
+      // guarda su documento tal cual (y sin restos cuando se queda vacía). Una
+      // nota de antes, en texto plano, se guarda igual que estaba.
+      const description = richDocToStore(args.description);
+      await ctx.db.insert("maintenanceRecords", {
+        equipmentId: args.equipmentId,
+        kind: args.kind,
+        title: args.title.trim(),
+        ...(description ? { description } : {}),
+        performedAt: args.performedAt,
+        ...(args.technician?.trim()
+          ? { technician: args.technician.trim() }
+          : {}),
+        ...(args.requestId ? { requestId: args.requestId } : {}),
+        createdAt: now,
+        updatedAt: now,
+      });
+    },
+  ),
 });
+
+const updateRecordArgs = {
+  id: v.id("maintenanceRecords"),
+  ...recordArgs,
+};
 
 export const update = mutation({
-  args: {
-    id: v.id("maintenanceRecords"),
-    ...recordArgs,
-  },
-  handler: async (ctx, args) => {
-    await requireManager(ctx);
-    const record = await ctx.db.get(args.id);
-    if (!record) throw new ConvexError("La intervención ya no existe.");
-    await validateRecord(ctx, args);
+  args: updateRecordArgs,
+  handler: secureMutation(
+    MAINTENANCE_MUTATION_GUARD,
+    updateRecordArgs,
+    async (ctx, args) => {
+      const record = await ctx.db.get(args.id);
+      if (!record) throw new ConvexError("La intervención ya no existe.");
+      await validateRecord(ctx, args);
 
-    await ctx.db.patch(args.id, {
-      equipmentId: args.equipmentId,
-      kind: args.kind,
-      title: args.title.trim(),
-      // `undefined` en patch elimina el campo: así se vacían los opcionales, y
-      // una nota con formato se guarda tal cual la entrega el editor.
-      description: richDocToStore(args.description),
-      performedAt: args.performedAt,
-      technician: args.technician?.trim() || undefined,
-      requestId: args.requestId,
-      updatedAt: Date.now(),
-    });
-  },
+      await ctx.db.patch(args.id, {
+        equipmentId: args.equipmentId,
+        kind: args.kind,
+        title: args.title.trim(),
+        // `undefined` en patch elimina el campo: así se vacían los opcionales, y
+        // una nota con formato se guarda tal cual la entrega el editor.
+        description: richDocToStore(args.description),
+        performedAt: args.performedAt,
+        technician: args.technician?.trim() || undefined,
+        requestId: args.requestId,
+        updatedAt: Date.now(),
+      });
+    },
+  ),
 });
 
+const removeRecordArgs = { id: v.id("maintenanceRecords") };
+
 export const remove = mutation({
-  args: { id: v.id("maintenanceRecords") },
-  handler: async (ctx, args) => {
-    await requireManager(ctx);
-    const record = await ctx.db.get(args.id);
-    if (!record) throw new ConvexError("La intervención ya no existe.");
-    await ctx.db.delete(args.id);
-  },
+  args: removeRecordArgs,
+  handler: secureMutation(
+    MAINTENANCE_MUTATION_GUARD,
+    removeRecordArgs,
+    async (ctx, args) => {
+      const record = await ctx.db.get(args.id);
+      if (!record) throw new ConvexError("La intervención ya no existe.");
+      await ctx.db.delete(args.id);
+    },
+  ),
 });

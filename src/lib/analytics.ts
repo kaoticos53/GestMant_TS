@@ -339,49 +339,19 @@ function resolveTrendConfig(periodDays?: AnalyticsPeriodDays): {
   return { granularity: "week", bucketCount: 8, bucketMs: WEEK_MS };
 }
 
-export function buildWorkshopAnalytics(input: {
+function analyzeIncidentsMetrics({
+  scopedIncidents,
+  now,
+  cutoff30d,
+  currentUserId,
+  staleMarginDays,
+}: {
+  scopedIncidents: readonly AnalyticsIncidentInput[];
   now: number;
-  periodDays?: AnalyticsPeriodDays;
-  incidents: readonly AnalyticsIncidentInput[];
-  requests: readonly AnalyticsRequestInput[];
-  parts: readonly AnalyticsPartInput[];
-  equipment: readonly AnalyticsEquipmentInput[];
-  stockMovements: readonly AnalyticsMovementInput[];
-  pendingPurchaseRequests: number;
+  cutoff30d: number;
   currentUserId?: string;
-  staleMarginDays?: number;
-  capabilities?: AnalyticsCapabilities;
-  orderedPartCodes?: readonly string[];
-  openPurchaseOrders?: readonly AnalyticsOpenOrderInput[];
-  systemHealth?: AnalyticsSystemHealth | null;
-}): WorkshopAnalyticsResult {
-  const {
-    now,
-    periodDays,
-    requests,
-    parts,
-    equipment,
-    stockMovements,
-    currentUserId,
-  } = input;
-  const capabilities = input.capabilities ?? DEFAULT_ANALYTICS_CAPABILITIES;
-  const staleMarginDays =
-    input.staleMarginDays ?? DEFAULT_WORK_WITHOUT_TRACE_DAYS;
-  const periodCutoff =
-    periodDays !== undefined ? now - periodDays * DAY_MS : null;
-  const cutoff30d = periodCutoff ?? now - 30 * DAY_MS;
-
-  // El backlog vivo nunca se recorta por periodo; solo las incidencias cerradas
-  // antiguas salen del filtro de periodo.
-  const scopedIncidents =
-    periodCutoff !== null
-      ? input.incidents.filter(
-          (inc) =>
-            !isClosedIncident(inc.status) ||
-            (inc.closedAt ?? inc.reportedAt) >= periodCutoff,
-        )
-      : input.incidents;
-
+  staleMarginDays: number;
+}) {
   let activeIncidents = 0;
   let resolvedTotal = 0;
   let resolvedLast30d = 0;
@@ -421,11 +391,8 @@ export function buildWorkshopAnalytics(input: {
 
   for (const inc of scopedIncidents) {
     const isClosed = isClosedIncident(inc.status);
-    if (!isClosed) {
-      activeIncidents += 1;
-    } else {
-      resolvedTotal += 1;
-    }
+    if (!isClosed) activeIncidents += 1;
+    else resolvedTotal += 1;
 
     if (inc.status in INCIDENT_STATUS_META) {
       const st = inc.status as IncidentStatus;
@@ -451,121 +418,163 @@ export function buildWorkshopAnalytics(input: {
       equipmentFailures.set(eqLabel, prev);
     }
 
-    if (!isClosed) {
-      const priority = normalizeIncidentPriority(inc.priority);
-      priorityCounts.set(priority, (priorityCounts.get(priority) ?? 0) + 1);
+    if (isClosed) continue;
 
-      const workerName = (
-        inc.workshopAssigneeName ||
-        inc.assigneeName ||
-        ""
-      ).trim();
-      const unassigned = workerName === "";
-      const key = unassigned ? "__unassigned__" : workerName;
-      const prevTech = techWorkload.get(key) ?? {
-        name: unassigned ? "Sin asignar" : workerName,
-        count: 0,
-        urgentCount: 0,
-        unassigned,
-      };
-      prevTech.count += 1;
+    const priority = normalizeIncidentPriority(inc.priority);
+    priorityCounts.set(priority, (priorityCounts.get(priority) ?? 0) + 1);
+
+    const workerName = (
+      inc.workshopAssigneeName ||
+      inc.assigneeName ||
+      ""
+    ).trim();
+    const unassigned = workerName === "";
+    const key = unassigned ? "__unassigned__" : workerName;
+    const prevTech = techWorkload.get(key) ?? {
+      name: unassigned ? "Sin asignar" : workerName,
+      count: 0,
+      urgentCount: 0,
+      unassigned,
+    };
+    prevTech.count += 1;
+    if (priority === "urgent" || priority === "high") {
+      prevTech.urgentCount += 1;
+    }
+    techWorkload.set(key, prevTech);
+
+    if (inc.status === "reported" && !inc.assigneeId) {
+      unassignedReportedCount += 1;
+    }
+
+    const mine = isOwnedIncident(inc, currentUserId);
+    if (mine) {
+      assignedOpenCount += 1;
       if (priority === "urgent" || priority === "high") {
-        prevTech.urgentCount += 1;
+        assignedUrgentOrHighCount += 1;
       }
-      techWorkload.set(key, prevTech);
-
-      if (inc.status === "reported" && !inc.assigneeId) {
-        unassignedReportedCount += 1;
-      }
-
-      const mine = isOwnedIncident(inc, currentUserId);
-      if (mine) {
-        assignedOpenCount += 1;
-        if (priority === "urgent" || priority === "high") {
-          assignedUrgentOrHighCount += 1;
-        }
-        if (inc.id) {
-          myOpenIncidents.push({
-            id: inc.id,
-            reference: inc.reference ?? "INC",
-            label: eqLabel || "Incidencia sin equipo",
-            status: inc.status,
-            statusLabel: incidentStatusLabel(inc.status),
-            priority,
-            priorityLabel: INCIDENT_PRIORITY_META[priority].label,
-            reportedAt: inc.reportedAt,
-          });
-        }
-      }
-
-      if (inc.id && inc.history && inc.status in INCIDENT_STATUS_META) {
-        const staleDays = workWithoutTraceDays(
-          {
-            status: inc.status as IncidentStatus,
-            history: [...inc.history],
-            assigneeId: inc.assigneeId,
-            workshopAssigneeId: inc.workshopAssigneeId,
-            lifecycleNotes: inc.lifecycleNotes ? [...inc.lifecycleNotes] : [],
-          },
-          now,
-          staleMarginDays,
-        );
-        if (staleDays !== null) {
-          if (mine) myStaleCount += 1;
-          allStaleWork.push({
-            id: inc.id,
-            reference: inc.reference ?? "INC",
-            status: inc.status,
-            statusLabel: incidentStatusLabel(inc.status),
-            assigneeName: workerName || undefined,
-            days: staleDays,
-            isMine: mine,
-          });
-        }
-      }
-
-      if (inc.id && inc.externalRepair && inc.externalRepair.receivedAt === undefined) {
-        const expected = inc.externalRepair.expectedReturnAt;
-        allExternalRepairs.push({
+      if (inc.id) {
+        myOpenIncidents.push({
           id: inc.id,
           reference: inc.reference ?? "INC",
-          equipmentLabel: eqLabel || "Equipo",
-          companyName: inc.externalRepair.companyName,
-          expectedReturnAt: expected,
-          overdue: expected !== undefined && expected < now,
-          quoteStatus: inc.externalRepair.quoteStatus,
+          label: eqLabel || "Incidencia sin equipo",
+          status: inc.status,
+          statusLabel: incidentStatusLabel(inc.status),
+          priority,
+          priorityLabel: INCIDENT_PRIORITY_META[priority].label,
+          reportedAt: inc.reportedAt,
         });
       }
     }
+
+    if (inc.id && inc.history && inc.status in INCIDENT_STATUS_META) {
+      const staleDays = workWithoutTraceDays(
+        {
+          status: inc.status as IncidentStatus,
+          history: [...inc.history],
+          assigneeId: inc.assigneeId,
+          workshopAssigneeId: inc.workshopAssigneeId,
+          lifecycleNotes: inc.lifecycleNotes ? [...inc.lifecycleNotes] : [],
+        },
+        now,
+        staleMarginDays,
+      );
+      if (staleDays !== null) {
+        if (mine) myStaleCount += 1;
+        allStaleWork.push({
+          id: inc.id,
+          reference: inc.reference ?? "INC",
+          status: inc.status,
+          statusLabel: incidentStatusLabel(inc.status),
+          assigneeName: workerName || undefined,
+          days: staleDays,
+          isMine: mine,
+        });
+      }
+    }
+
+    if (
+      inc.id &&
+      inc.externalRepair &&
+      inc.externalRepair.receivedAt === undefined
+    ) {
+      const expected = inc.externalRepair.expectedReturnAt;
+      allExternalRepairs.push({
+        id: inc.id,
+        reference: inc.reference ?? "INC",
+        equipmentLabel: eqLabel || "Equipo",
+        companyName: inc.externalRepair.companyName,
+        expectedReturnAt: expected,
+        overdue: expected !== undefined && expected < now,
+        quoteStatus: inc.externalRepair.quoteStatus,
+      });
+    }
   }
 
-  const resolutionRatePct =
-    scopedIncidents.length > 0
-      ? Math.round((resolvedTotal / scopedIncidents.length) * 100)
-      : 0;
-  const avgResolutionHours =
-    durationCount > 0 ? Math.round(durationHoursSum / durationCount) : null;
+  myOpenIncidents.sort((a, b) => {
+    const rankDiff =
+      incidentPriorityRank(b.priority) - incidentPriorityRank(a.priority);
+    if (rankDiff !== 0) return rankDiff;
+    return a.reportedAt - b.reportedAt;
+  });
 
-  const incidentsByStatus = (
-    Object.keys(INCIDENT_STATUS_META) as IncidentStatus[]
-  ).map((status) => ({
-    status,
-    label: INCIDENT_STATUS_META[status].label,
-    count: statusCounts.get(status) ?? 0,
-  }));
+  return {
+    activeIncidents,
+    resolvedLast30d,
+    resolutionRatePct:
+      scopedIncidents.length > 0
+        ? Math.round((resolvedTotal / scopedIncidents.length) * 100)
+        : 0,
+    avgResolutionHours:
+      durationCount > 0 ? Math.round(durationHoursSum / durationCount) : null,
+    incidentsByStatus: (
+      Object.keys(INCIDENT_STATUS_META) as IncidentStatus[]
+    ).map((status) => ({
+      status,
+      label: INCIDENT_STATUS_META[status].label,
+      count: statusCounts.get(status) ?? 0,
+    })),
+    incidentsByPriority: (["urgent", "high", "medium", "low"] as const).map(
+      (priority) => ({
+        priority,
+        label: INCIDENT_PRIORITY_META[priority].label,
+        count: priorityCounts.get(priority) ?? 0,
+      }),
+    ),
+    workloadByTechnician: Array.from(techWorkload.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8),
+    topProblematicEquipment: Array.from(equipmentFailures.entries())
+      .map(([label, vals]) => ({ label, ...vals }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6),
+    staleWork: allStaleWork.sort((a, b) => b.days - a.days).slice(0, 8),
+    externalRepairs: allExternalRepairs
+      .sort((a, b) => {
+        if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+        return (
+          (a.expectedReturnAt ?? Number.MAX_SAFE_INTEGER) -
+          (b.expectedReturnAt ?? Number.MAX_SAFE_INTEGER)
+        );
+      })
+      .slice(0, 6),
+    myIncidents: {
+      assignedOpenCount,
+      assignedUrgentOrHighCount,
+      unassignedReportedCount,
+      myStaleCount,
+      myPriorityIncidents: myOpenIncidents.slice(0, 6),
+    },
+  };
+}
 
-  const incidentsByPriority = (
-    ["urgent", "high", "medium", "low"] as const
-  ).map((priority) => ({
-    priority,
-    label: INCIDENT_PRIORITY_META[priority].label,
-    count: priorityCounts.get(priority) ?? 0,
-  }));
-
-  const workloadByTechnician = Array.from(techWorkload.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
+function buildWeeklyTrend(
+  scopedIncidents: readonly AnalyticsIncidentInput[],
+  now: number,
+  periodDays?: AnalyticsPeriodDays,
+): {
+  trendGranularity: "day" | "week";
+  weeklyTrend: WorkshopAnalyticsResult["weeklyTrend"];
+} {
   const trendConfig = resolveTrendConfig(periodDays);
   const windowStart = now - trendConfig.bucketCount * trendConfig.bucketMs;
   const reportedBuckets = new Array<number>(trendConfig.bucketCount).fill(0);
@@ -604,7 +613,16 @@ export function buildWorkshopAnalytics(input: {
     });
   }
 
-  // Peticiones activas / urgentes / cola de almacén y peticiones del técnico
+  return {
+    trendGranularity: trendConfig.granularity,
+    weeklyTrend,
+  };
+}
+
+function analyzeRequestsMetrics(
+  requests: readonly AnalyticsRequestInput[],
+  currentUserId?: string,
+) {
   let activeRequests = 0;
   let urgentRequests = 0;
   let pendingRequestsToDecide = 0;
@@ -649,13 +667,6 @@ export function buildWorkshopAnalytics(input: {
     }
   }
 
-  myOpenIncidents.sort((a, b) => {
-    const rankDiff =
-      incidentPriorityRank(b.priority) - incidentPriorityRank(a.priority);
-    if (rankDiff !== 0) return rankDiff;
-    return a.reportedAt - b.reportedAt;
-  });
-
   myReadyRequests.sort((a, b) => {
     if (a.status !== b.status) {
       return a.status === "materialReceived" ? -1 : 1;
@@ -663,8 +674,30 @@ export function buildWorkshopAnalytics(input: {
     return a.createdAt - b.createdAt;
   });
 
-  // Repuestos por categoría y críticos
-  const orderedCodes = new Set(input.orderedPartCodes ?? []);
+  return {
+    activeRequests,
+    urgentRequests,
+    pendingRequestsToDecide,
+    requestsWithoutReference,
+    materialReceivedPendingDelivery,
+    myRequestsReadyCount,
+    myRequestsWaitingCount,
+    myReadyRequests: myReadyRequests.slice(0, 6),
+  };
+}
+
+function analyzeInventoryMetrics({
+  parts,
+  stockMovements,
+  orderedPartCodes,
+  cutoff30d,
+}: {
+  parts: readonly AnalyticsPartInput[];
+  stockMovements: readonly AnalyticsMovementInput[];
+  orderedPartCodes?: readonly string[];
+  cutoff30d: number;
+}) {
+  const orderedCodes = new Set(orderedPartCodes ?? []);
   let lowStockParts = 0;
   let outOfStockParts = 0;
   const catMap = new Map<string, { total: number; lowStock: number }>();
@@ -705,7 +738,6 @@ export function buildWorkshopAnalytics(input: {
     .sort((a, b) => a.stock - a.minStock - (b.stock - b.minStock))
     .slice(0, 6);
 
-  // Movimientos de stock
   const movMap = new Map<
     StockMovementKind,
     { entries: number; units: number }
@@ -729,25 +761,77 @@ export function buildWorkshopAnalytics(input: {
     units: movMap.get(kind)?.units ?? 0,
   }));
 
-  const topProblematicEquipment = Array.from(equipmentFailures.entries())
-    .map(([label, vals]) => ({ label, ...vals }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
+  return {
+    lowStockParts,
+    outOfStockParts,
+    partsByCategory,
+    criticalParts,
+    stockMovementsSummary,
+  };
+}
+
+export function buildWorkshopAnalytics(input: {
+  now: number;
+  periodDays?: AnalyticsPeriodDays;
+  incidents: readonly AnalyticsIncidentInput[];
+  requests: readonly AnalyticsRequestInput[];
+  parts: readonly AnalyticsPartInput[];
+  equipment: readonly AnalyticsEquipmentInput[];
+  stockMovements: readonly AnalyticsMovementInput[];
+  pendingPurchaseRequests: number;
+  currentUserId?: string;
+  staleMarginDays?: number;
+  capabilities?: AnalyticsCapabilities;
+  orderedPartCodes?: readonly string[];
+  openPurchaseOrders?: readonly AnalyticsOpenOrderInput[];
+  systemHealth?: AnalyticsSystemHealth | null;
+}): WorkshopAnalyticsResult {
+  const {
+    now,
+    periodDays,
+    requests,
+    parts,
+    equipment,
+    stockMovements,
+    currentUserId,
+  } = input;
+  const capabilities = input.capabilities ?? DEFAULT_ANALYTICS_CAPABILITIES;
+  const staleMarginDays =
+    input.staleMarginDays ?? DEFAULT_WORK_WITHOUT_TRACE_DAYS;
+  const periodCutoff =
+    periodDays !== undefined ? now - periodDays * DAY_MS : null;
+  const cutoff30d = periodCutoff ?? now - 30 * DAY_MS;
+
+  // El backlog vivo nunca se recorta por periodo; solo las incidencias cerradas
+  // antiguas salen del filtro de periodo.
+  const scopedIncidents =
+    periodCutoff !== null
+      ? input.incidents.filter(
+          (inc) =>
+            !isClosedIncident(inc.status) ||
+            (inc.closedAt ?? inc.reportedAt) >= periodCutoff,
+        )
+      : input.incidents;
+
+  const incMetrics = analyzeIncidentsMetrics({
+    scopedIncidents,
+    now,
+    cutoff30d,
+    currentUserId,
+    staleMarginDays,
+  });
+  const trend = buildWeeklyTrend(scopedIncidents, now, periodDays);
+  const reqMetrics = analyzeRequestsMetrics(requests, currentUserId);
+  const invMetrics = analyzeInventoryMetrics({
+    parts,
+    stockMovements,
+    orderedPartCodes: input.orderedPartCodes,
+    cutoff30d,
+  });
 
   const decommissionedEquipment = equipment.filter(
     (e) => e.decommissionDate !== undefined,
   ).length;
-
-  const staleWork = allStaleWork.sort((a, b) => b.days - a.days).slice(0, 8);
-  const externalRepairs = allExternalRepairs
-    .sort((a, b) => {
-      if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
-      return (
-        (a.expectedReturnAt ?? Number.MAX_SAFE_INTEGER) -
-        (b.expectedReturnAt ?? Number.MAX_SAFE_INTEGER)
-      );
-    })
-    .slice(0, 6);
 
   const rawOpenOrders = input.openPurchaseOrders ?? [];
   const openOrders = [...rawOpenOrders]
@@ -760,46 +844,48 @@ export function buildWorkshopAnalytics(input: {
 
   return {
     capabilities,
-    trendGranularity: trendConfig.granularity,
+    trendGranularity: trend.trendGranularity,
     kpis: {
-      activeIncidents,
+      activeIncidents: incMetrics.activeIncidents,
       totalIncidents: scopedIncidents.length,
-      resolvedLast30d,
-      resolutionRatePct,
-      avgResolutionHours,
-      activeRequests,
-      urgentRequests,
+      resolvedLast30d: incMetrics.resolvedLast30d,
+      resolutionRatePct: incMetrics.resolutionRatePct,
+      avgResolutionHours: incMetrics.avgResolutionHours,
+      activeRequests: reqMetrics.activeRequests,
+      urgentRequests: reqMetrics.urgentRequests,
       totalParts: parts.length,
-      lowStockParts,
-      outOfStockParts,
+      lowStockParts: invMetrics.lowStockParts,
+      outOfStockParts: invMetrics.outOfStockParts,
       totalEquipment: equipment.length,
       decommissionedEquipment,
       pendingPurchases: input.pendingPurchaseRequests,
     },
     myDay: {
-      assignedOpenCount,
-      assignedUrgentOrHighCount,
-      unassignedReportedCount,
-      myRequestsReadyCount,
-      myRequestsWaitingCount,
-      myStaleCount,
-      myPriorityIncidents: myOpenIncidents.slice(0, 6),
-      myReadyRequests: myReadyRequests.slice(0, 6),
+      assignedOpenCount: incMetrics.myIncidents.assignedOpenCount,
+      assignedUrgentOrHighCount:
+        incMetrics.myIncidents.assignedUrgentOrHighCount,
+      unassignedReportedCount: incMetrics.myIncidents.unassignedReportedCount,
+      myRequestsReadyCount: reqMetrics.myRequestsReadyCount,
+      myRequestsWaitingCount: reqMetrics.myRequestsWaitingCount,
+      myStaleCount: incMetrics.myIncidents.myStaleCount,
+      myPriorityIncidents: incMetrics.myIncidents.myPriorityIncidents,
+      myReadyRequests: reqMetrics.myReadyRequests,
     },
-    incidentsByStatus,
-    incidentsByPriority,
-    workloadByTechnician,
-    weeklyTrend,
-    partsByCategory,
-    stockMovementsSummary,
-    topProblematicEquipment,
-    criticalParts,
-    staleWork,
-    externalRepairs,
+    incidentsByStatus: incMetrics.incidentsByStatus,
+    incidentsByPriority: incMetrics.incidentsByPriority,
+    workloadByTechnician: incMetrics.workloadByTechnician,
+    weeklyTrend: trend.weeklyTrend,
+    partsByCategory: invMetrics.partsByCategory,
+    stockMovementsSummary: invMetrics.stockMovementsSummary,
+    topProblematicEquipment: incMetrics.topProblematicEquipment,
+    criticalParts: invMetrics.criticalParts,
+    staleWork: incMetrics.staleWork,
+    externalRepairs: incMetrics.externalRepairs,
     purchasingSummary: {
-      pendingRequestsToDecide,
-      requestsWithoutReference,
-      materialReceivedPendingDelivery,
+      pendingRequestsToDecide: reqMetrics.pendingRequestsToDecide,
+      requestsWithoutReference: reqMetrics.requestsWithoutReference,
+      materialReceivedPendingDelivery:
+        reqMetrics.materialReceivedPendingDelivery,
       openOrdersCount: rawOpenOrders.length,
       openOrders,
     },

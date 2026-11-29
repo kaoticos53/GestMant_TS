@@ -16,6 +16,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
+import { secureMutation } from "./_auth/secureMutation";
 import { requireCoordinator } from "./permissions";
 
 /**
@@ -137,15 +138,24 @@ export const settings = query({
   },
 });
 
+const setArchiveSettingsArgs = {
+  enabled: v.boolean(),
+  afterMonths: v.number(),
+};
+
 /** Enciende o apaga el archivado automático y fija su antigüedad. */
 export const setSettings = mutation({
-  args: {
-    enabled: v.boolean(),
-    afterMonths: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const user = await requireArchiveManager(ctx);
-    const afterMonths = Math.round(args.afterMonths);
+  args: setArchiveSettingsArgs,
+  handler: secureMutation(
+    {
+      authorize: async (ctx) => {
+        await requireArchiveManager(ctx);
+        return null;
+      },
+    },
+    setArchiveSettingsArgs,
+    async (ctx, args, user) => {
+      const afterMonths = Math.round(args.afterMonths);
     if (
       !Number.isFinite(afterMonths) ||
       afterMonths < MIN_AFTER_MONTHS ||
@@ -175,7 +185,8 @@ export const setSettings = mutation({
       updatedAt: now,
       updatedBy: by,
     });
-  },
+    },
+  ),
 });
 
 /** Anota la última pasada automática (solo la usa el cron). */
@@ -233,15 +244,23 @@ export const runAutoArchive = internalMutation({
  */
 export const runNow = mutation({
   args: {},
-  handler: async (ctx) => {
-    const user = await requireArchiveManager(ctx);
-    const row = await readSettings(ctx);
-    const afterMonths = row?.afterMonths ?? DEFAULT_AFTER_MONTHS;
-    const before = monthsAgo(afterMonths);
-    const result = await archiveCutoff(ctx, {
-      before,
-      by: actorName(user),
-    });
-    return { ...result, before, afterMonths };
-  },
+  handler: secureMutation(
+    {
+      authorize: async (ctx) => {
+        await requireArchiveManager(ctx);
+        return null;
+      },
+    },
+    {},
+    async (ctx, _args, user) => {
+      const row = await readSettings(ctx);
+      const afterMonths = row?.afterMonths ?? DEFAULT_AFTER_MONTHS;
+      const before = monthsAgo(afterMonths);
+      const result = await archiveCutoff(ctx, {
+        before,
+        by: actorName(user),
+      });
+      return { ...result, before, afterMonths };
+    },
+  ),
 });
