@@ -54,15 +54,7 @@ function randomHex(bytesLen: number): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value),
-  );
-  return Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-}
+import { sha256Hex } from "./_auth/hash";
 
 /** Comprueba si quien llama tiene una sesión activa de miembro del taller. */
 export const isActiveMember = internalQuery({

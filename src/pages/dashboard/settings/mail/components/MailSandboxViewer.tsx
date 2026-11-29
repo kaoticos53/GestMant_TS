@@ -12,8 +12,8 @@ import {
   MAIL_SANDBOX_LIMIT,
   type MailOrigin,
 } from "@/lib/mail";
-import { cn } from "@/lib/utils";
 import { formatDateTime, getErrorMessage } from "@/lib/workshop";
+import { HtmlFrame } from "@/pages/dashboard/mailbox/HtmlFrame";
 
 export interface MailSandboxEntry {
   _id: string;
@@ -246,14 +246,9 @@ export function MailSandboxViewer({ inbox }: MailSandboxViewerProps) {
                         </div>
 
                         {viewMode === "html" ? (
-                          <iframe
-                            sandbox=""
-                            title={`Contenido HTML: ${entry.subject}`}
-                            srcDoc={entry.html}
-                            className={cn(
-                              "h-56 w-full rounded border border-border/60 bg-white",
-                            )}
-                          />
+                          <div className="h-56">
+                            <HtmlFrame html={entry.html} attachments={[]} />
+                          </div>
                         ) : (
                           <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-border/60 bg-muted/40 p-2.5 font-mono text-[11px] leading-relaxed">
                             {entry.text}

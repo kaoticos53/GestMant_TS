@@ -65,18 +65,10 @@ const SNAPSHOT_PRUNE_PAGE = 100;
 /** Un fallo repetido no debe inundar la campana: se avisa una vez cada 6 h. */
 const RECOVERY_FAILURE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
+import { sha256Hex } from "./_auth/hash";
+
 /** La foto está sellada pero no se puede reconstruir con garantías. */
 class UnusableSnapshotError extends Error {}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 const NO_SESSION_MSG =
   "Debes iniciar sesión con una cuenta activa para gestionar copias de seguridad.";
