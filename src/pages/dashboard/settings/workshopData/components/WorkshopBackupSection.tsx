@@ -16,19 +16,15 @@ import { formatDateTime, formatFileSize } from "@/lib/workshop";
 import { Download, Loader2, Undo2, Upload } from "lucide-react";
 import { useWorkshopBackupController } from "../hooks/useWorkshopBackupController";
 
+const RESTORE_PHASE_LABELS: Record<string, string> = {
+  saving: "Guardando la foto previa…",
+  clearing: "Vaciando el taller…",
+  inserting: "Insertando registros…",
+  preparing: "Comprobando la copia…",
+};
+
 function restorePhaseLabel(phase: string | undefined): string {
-  switch (phase) {
-    case "saving":
-      return "Guardando la foto previa…";
-    case "clearing":
-      return "Vaciando el taller…";
-    case "inserting":
-      return "Insertando registros…";
-    case "preparing":
-      return "Comprobando la copia…";
-    default:
-      return "Restaurando la copia…";
-  }
+  return (phase ? RESTORE_PHASE_LABELS[phase] : undefined) ?? "Restaurando la copia…";
 }
 
 function RestoreProgress({
