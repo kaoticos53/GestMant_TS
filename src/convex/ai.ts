@@ -32,6 +32,7 @@ import { richDocToPlainText } from "../lib/richDoc";
 import { truncateWithEllipsis } from "../lib/text";
 import { INCIDENT_STATUS_META, STATUS_META } from "../lib/workshop";
 import { internal } from "./_generated/api";
+import { admitAiExecution, runTrackedAiCall } from "./_ai/execution";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
@@ -621,20 +622,11 @@ export const extractEquipmentLabel = action({
       );
     }
 
-    await ctx.runMutation(internal.ai.admitUserUsage, {
+    await admitAiExecution(ctx, {
       userId: member.userId,
-      limit: config.rateLimitPerHour,
+      rateLimitPerHour: config.rateLimitPerHour,
+      monthlyTokenBudget: config.monthlyTokenBudget,
     });
-    if (config.monthlyTokenBudget > 0) {
-      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
-        budget: config.monthlyTokenBudget,
-      });
-      if (!budgetCheck.allowed) {
-        throw new ConvexError(
-          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
-        );
-      }
-    }
 
     const catalog = await ctx.runQuery(internal.ai.labelCatalogContext, {});
     const taskCfg = config.taskParams.label_scanner;
@@ -650,41 +642,22 @@ export const extractEquipmentLabel = action({
       },
     });
 
-    let raw: string;
-    try {
-      const res = await callDeepSeekJsonWithUsage({
-        baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
-        model: config.visionModel,
-        messages,
-        maxTokens: taskCfg.maxTokens,
-        temperature: taskCfg.temperature,
-      });
-      raw = res.content;
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "label_scanner",
-        model: config.visionModel,
-        ...res.usage,
-        ok: true,
-      });
-    } catch (error) {
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "label_scanner",
-        model: config.visionModel,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        durationMs: 0,
-        ok: false,
-        errorMessage:
-          error instanceof Error ? error.message.slice(0, 200) : String(error),
-      });
-      throw error;
-    }
+    const res = await runTrackedAiCall(ctx, {
+      userId: member.userId,
+      userName: member.name,
+      task: "label_scanner",
+      model: config.visionModel,
+      run: () =>
+        callDeepSeekJsonWithUsage({
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+          model: config.visionModel,
+          messages,
+          maxTokens: taskCfg.maxTokens,
+          temperature: taskCfg.temperature,
+        }),
+    });
+    const raw = res.content;
 
     const parsed = parseEquipmentLabelResponse(raw);
     if (!parsed.ok) {
@@ -740,20 +713,11 @@ export const askIncidents = action({
       );
     }
 
-    await ctx.runMutation(internal.ai.admitUserUsage, {
+    await admitAiExecution(ctx, {
       userId: member.userId,
-      limit: config.rateLimitPerHour,
+      rateLimitPerHour: config.rateLimitPerHour,
+      monthlyTokenBudget: config.monthlyTokenBudget,
     });
-    if (config.monthlyTokenBudget > 0) {
-      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
-        budget: config.monthlyTokenBudget,
-      });
-      if (!budgetCheck.allowed) {
-        throw new ConvexError(
-          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
-        );
-      }
-    }
 
     const incidents = await ctx.runQuery(internal.ai.incidentsContext, {});
     const validRefs = new Set(incidents.map((item) => item.reference));
@@ -787,41 +751,22 @@ export const askIncidents = action({
       },
     });
 
-    let raw: string;
-    try {
-      const res = await callDeepSeekJsonWithUsage({
-        baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
-        model: config.chatModel,
-        messages,
-        maxTokens: taskCfg.maxTokens,
-        temperature: taskCfg.temperature,
-      });
-      raw = res.content;
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "incident_qa",
-        model: config.chatModel,
-        ...res.usage,
-        ok: true,
-      });
-    } catch (error) {
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "incident_qa",
-        model: config.chatModel,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        durationMs: 0,
-        ok: false,
-        errorMessage:
-          error instanceof Error ? error.message.slice(0, 200) : String(error),
-      });
-      throw error;
-    }
+    const res = await runTrackedAiCall(ctx, {
+      userId: member.userId,
+      userName: member.name,
+      task: "incident_qa",
+      model: config.chatModel,
+      run: () =>
+        callDeepSeekJsonWithUsage({
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+          model: config.chatModel,
+          messages,
+          maxTokens: taskCfg.maxTokens,
+          temperature: taskCfg.temperature,
+        }),
+    });
+    const raw = res.content;
 
     const parsed = parseIncidentQaResponse(raw, validRefs);
     if (!parsed.ok) {
@@ -1167,20 +1112,11 @@ export const askWorkshop = action({
       );
     }
 
-    await ctx.runMutation(internal.ai.admitUserUsage, {
+    await admitAiExecution(ctx, {
       userId: member.userId,
-      limit: config.rateLimitPerHour,
+      rateLimitPerHour: config.rateLimitPerHour,
+      monthlyTokenBudget: config.monthlyTokenBudget,
     });
-    if (config.monthlyTokenBudget > 0) {
-      const budgetCheck = await ctx.runQuery(internal.ai.checkMonthlyBudget, {
-        budget: config.monthlyTokenBudget,
-      });
-      if (!budgetCheck.allowed) {
-        throw new ConvexError(
-          "Se ha alcanzado el presupuesto mensual de tokens de IA configurado por administración.",
-        );
-      }
-    }
 
     const chatCtx = await ctx.runQuery(internal.ai.workshopChatContext, {});
     const validRefs = new Set<string>(chatCtx.validRefs);
@@ -1234,64 +1170,41 @@ export const askWorkshop = action({
 
     const collectDebug = args.debug === true && member.isAdmin;
     const collectedTables: AiResultTable[] = [];
-    let content: string;
-    let usedTools: string[];
-    let debugTrace: Awaited<ReturnType<typeof callDeepSeekWithTools>>["debugTrace"];
-    try {
-      const res = await callDeepSeekWithTools({
-        baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
-        model: config.chatModel,
-        messages,
-        maxTokens: taskCfg.maxTokens,
-        temperature: taskCfg.temperature,
-        tools: allowedTools,
-        collectDebug,
-        executeTool: (name, rawArgs) =>
-          dispatchWorkshopTool(
-            ctx,
-            name,
-            rawArgs,
-            allowedToolNames,
-            {
-              userId: member.userId,
-              allowedModules: allowedModuleList,
-              canViewMailbox: member.canViewMailbox,
-              canParts: member.capabilities.parts,
-              canEquipment: member.capabilities.equipment,
-              canIncidents: member.capabilities.incidents,
-              requestsOwnOnly: member.requestsOwnOnly,
-            },
-            collectedTables,
-          ),
-      });
-      content = res.content;
-      usedTools = res.usedTools;
-      debugTrace = res.debugTrace;
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "workshop_chat",
-        model: config.chatModel,
-        ...res.usage,
-        ok: true,
-      });
-    } catch (error) {
-      await ctx.runMutation(internal.ai.recordAiUsage, {
-        userId: member.userId,
-        userName: member.name,
-        task: "workshop_chat",
-        model: config.chatModel,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        durationMs: 0,
-        ok: false,
-        errorMessage:
-          error instanceof Error ? error.message.slice(0, 200) : String(error),
-      });
-      throw error;
-    }
+    const res = await runTrackedAiCall(ctx, {
+      userId: member.userId,
+      userName: member.name,
+      task: "workshop_chat",
+      model: config.chatModel,
+      run: () =>
+        callDeepSeekWithTools({
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+          model: config.chatModel,
+          messages,
+          maxTokens: taskCfg.maxTokens,
+          temperature: taskCfg.temperature,
+          tools: allowedTools,
+          collectDebug,
+          executeTool: (name, rawArgs) =>
+            dispatchWorkshopTool(
+              ctx,
+              name,
+              rawArgs,
+              allowedToolNames,
+              {
+                userId: member.userId,
+                allowedModules: allowedModuleList,
+                canViewMailbox: member.canViewMailbox,
+                canParts: member.capabilities.parts,
+                canEquipment: member.capabilities.equipment,
+                canIncidents: member.capabilities.incidents,
+                requestsOwnOnly: member.requestsOwnOnly,
+              },
+              collectedTables,
+            ),
+        }),
+    });
+    const { content, usedTools, debugTrace } = res;
 
     const parsed = parseWorkshopQaResponse(content, validRefs);
     if (!parsed.ok) {

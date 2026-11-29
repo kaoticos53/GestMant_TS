@@ -1,24 +1,18 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
-import { QueryCtx, mutation, query } from "./_generated/server";
-
-/** Sesión iniciada para leer avisos. */
-async function requireUser(ctx: QueryCtx) {
-  const userId = await getAuthUserId(ctx);
-  if (userId === null) {
-    throw new ConvexError("Debes iniciar sesión para ver tus notificaciones.");
-  }
-  return userId;
-}
+import { requireActiveMember } from "./_auth/actor";
+import { mutation, query } from "./_generated/server";
 
 /** Últimos avisos del usuario (más recientes primero). */
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireUser(ctx);
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión para ver tus notificaciones.",
+    );
     return await ctx.db
       .query("notifications")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(30);
   },
@@ -28,9 +22,12 @@ export const list = query({
 export const markRead = mutation({
   args: { id: v.id("notifications") },
   handler: async (ctx, args) => {
-    const userId = await requireUser(ctx);
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión para ver tus notificaciones.",
+    );
     const notification = await ctx.db.get(args.id);
-    if (!notification || notification.userId !== userId) {
+    if (!notification || notification.userId !== user._id) {
       throw new ConvexError("La notificación ya no existe.");
     }
     if (notification.read) return;
@@ -42,11 +39,14 @@ export const markRead = mutation({
 export const markAllRead = mutation({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireUser(ctx);
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión para ver tus notificaciones.",
+    );
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_user_read", (q) =>
-        q.eq("userId", userId).eq("read", false),
+        q.eq("userId", user._id).eq("read", false),
       )
       .collect();
     for (const notification of unread) {

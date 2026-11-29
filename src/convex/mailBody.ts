@@ -7,15 +7,15 @@ import {
   internalQuery,
   type ActionCtx,
 } from "./_generated/server";
-import { decryptSecret, encryptSecret } from "./_auth/secretCrypto";
+import { encryptSecret } from "./_auth/secretCrypto";
 import { readAccount, requireMailboxMember } from "./mailAccounts";
+import { resolveMailAuth } from "./_mail/auth";
 import {
   clearHeaderCache,
   deleteMessageContent,
   recountAccount,
 } from "./_mail/cache";
 import { MailSoapError, postSoap } from "./_mail/soap";
-import { parseAuthResponse } from "../lib/mailClient/auth";
 import {
   MAX_MESSAGE_BYTES,
   isCacheableMessage,
@@ -29,12 +29,7 @@ import {
 } from "../lib/mailClient/getMessage";
 import { parseMailMessage } from "../lib/mailClient/mime";
 import { MAIL_SERVER_URL } from "../lib/mailClient/account";
-import {
-  buildAuthRequest,
-  buildGetMessageRequest,
-} from "../lib/mailClient/soap";
-
-const TOKEN_MARGIN_MS = 6 * 60 * 60 * 1000;
+import { buildGetMessageRequest } from "../lib/mailClient/soap";
 
 interface BodySession {
   accountId: Id<"mailAccounts">;
@@ -325,34 +320,17 @@ export const cacheContent = internalMutation({
 async function resolveAuth(
   session: BodySession,
 ): Promise<{ token: string; expiresAt: number; refreshed: boolean }> {
-  if (
-    session.authToken.trim() !== "" &&
-    session.tokenExpiresAt > Date.now() + TOKEN_MARGIN_MS
-  ) {
-    return {
-      token: await decryptSecret(session.authToken),
-      expiresAt: session.tokenExpiresAt,
-      refreshed: false,
-    };
-  }
-  if (session.password.trim() === "") {
-    throw new ConvexError(
-      "Vuelve a guardar la contraseña de aplicación para abrir el mensaje.",
-    );
-  }
-  const password = await decryptSecret(session.password);
-  if (password.trim() === "") {
-    throw new ConvexError(
-      "Vuelve a guardar la contraseña de aplicación para abrir el mensaje.",
-    );
-  }
-  const auth = parseAuthResponse(
-    await postSoap(buildAuthRequest({ account: session.email, password })),
+  const res = await resolveMailAuth(
+    session,
+    () =>
+      new ConvexError(
+        "Vuelve a guardar la contraseña de aplicación para abrir el mensaje.",
+      ),
   );
   return {
-    token: auth.authToken,
-    expiresAt: Date.now() + auth.lifetimeMs,
-    refreshed: true,
+    token: res.authToken,
+    expiresAt: res.expiresAt,
+    refreshed: res.refreshed,
   };
 }
 

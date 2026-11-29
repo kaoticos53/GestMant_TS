@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
+import { requireActiveMember } from "./_auth/actor";
 import { query } from "./_generated/server";
-import { hasAnyCapability, memberStatus } from "./permissions";
+import { hasAnyCapability } from "./permissions";
 
 const DEFAULT_LIMIT = 80;
 
@@ -10,13 +11,11 @@ export const listByPart = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const status = await memberStatus(ctx);
-    if (!status.user) {
-      throw new ConvexError(
-        "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
-      );
-    }
-    const allowed = await hasAnyCapability(ctx, status.user, [
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
+    );
+    const allowed = await hasAnyCapability(ctx, user, [
       "viewInventory",
       "manageInventory",
       "lookupCatalog",
@@ -39,13 +38,11 @@ export const listByPart = query({
 export const listRecent = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const status = await memberStatus(ctx);
-    if (!status.user) {
-      throw new ConvexError(
-        "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
-      );
-    }
-    const allowed = await hasAnyCapability(ctx, status.user, [
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
+    );
+    const allowed = await hasAnyCapability(ctx, user, [
       "viewInventory",
       "manageInventory",
       "lookupCatalog",
@@ -82,13 +79,11 @@ export const listByKind = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const status = await memberStatus(ctx);
-    if (!status.user) {
-      throw new ConvexError(
-        "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
-      );
-    }
-    const allowed = await hasAnyCapability(ctx, status.user, [
+    const user = await requireActiveMember(
+      ctx,
+      "Debes iniciar sesión con una cuenta activa para consultar movimientos de inventario.",
+    );
+    const allowed = await hasAnyCapability(ctx, user, [
       "viewInventory",
       "manageInventory",
       "lookupCatalog",

@@ -1,5 +1,5 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
+import { requireActiveMember } from "./_auth/actor";
 import { DEFAULT_AUDIT_ALERT_ROLES } from "../lib/audit";
 import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import {
@@ -25,14 +25,10 @@ const SETTINGS_KEY = "default";
 
 /** Sesión iniciada: sin usuario no hay ajustes que leer ni que cambiar. */
 async function requireSession(ctx: QueryCtx | MutationCtx) {
-  const userId = await getAuthUserId(ctx);
-  const user = userId === null ? null : await ctx.db.get(userId);
-  if (!user) {
-    throw new ConvexError(
-      "Debes iniciar sesión para consultar los avisos del expediente.",
-    );
-  }
-  return user;
+  return await requireActiveMember(
+    ctx,
+    "Debes iniciar sesión para consultar los avisos del expediente.",
+  );
 }
 
 /** Quien audita el expediente decide quién recibe sus avisos. */

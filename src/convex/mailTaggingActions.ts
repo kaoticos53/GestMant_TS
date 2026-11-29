@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import { callDeepSeekJsonWithUsage } from "./_ai/client";
+import { admitAiExecution, runTrackedAiCall } from "./_ai/execution";
 import { isAiRoleAllowed } from "../lib/ai";
 import {
   DEFAULT_AI_PROMPTS,
@@ -189,9 +190,10 @@ async function executeAutoTagRound(
       }
     } else {
       if (params.meterUsage !== false) {
-        await ctx.runMutation(internal.ai.admitUserUsage, {
+        await admitAiExecution(ctx, {
           userId: context.userId,
-          limit: aiConfig.rateLimitPerHour,
+          rateLimitPerHour: aiConfig.rateLimitPerHour,
+          monthlyTokenBudget: aiConfig.monthlyTokenBudget,
         });
       }
       const taskCfg = aiConfig.taskParams.mail_triage;
@@ -199,21 +201,20 @@ async function executeAutoTagRound(
       remainingAiPending = Math.max(0, remainingForAi.length - batch.length);
       const validIds = new Set(batch.map((c) => c.messageId));
 
-      const batchRes = await callDeepSeekJsonWithUsage({
-        baseUrl: aiConfig.baseUrl,
-        apiKey: aiConfig.apiKey,
-        model: aiConfig.chatModel,
-        messages: buildBatchHeaderMessages(batch, taskCfg.customPrompt),
-        maxTokens: taskCfg.maxTokens,
-        temperature: taskCfg.temperature,
-      });
-      await ctx.runMutation(internal.ai.recordAiUsage, {
+      const batchRes = await runTrackedAiCall(ctx, {
         userId: params.userId,
         userName: "Autoetiquetado correo",
         task: "mail_triage",
         model: aiConfig.chatModel,
-        ...batchRes.usage,
-        ok: true,
+        run: () =>
+          callDeepSeekJsonWithUsage({
+            baseUrl: aiConfig.baseUrl,
+            apiKey: aiConfig.apiKey,
+            model: aiConfig.chatModel,
+            messages: buildBatchHeaderMessages(batch, taskCfg.customPrompt),
+            maxTokens: taskCfg.maxTokens,
+            temperature: taskCfg.temperature,
+          }),
       });
       const rawBatch = batchRes.content;
 
@@ -248,25 +249,24 @@ async function executeAutoTagRound(
           }
 
           if (bodyText.trim() !== "") {
-            const bodyRes = await callDeepSeekJsonWithUsage({
-              baseUrl: aiConfig.baseUrl,
-              apiKey: aiConfig.apiKey,
-              model: aiConfig.chatModel,
-              messages: buildSingleBodyMessages(
-                candidate,
-                bodyText,
-                taskCfg.customPrompt,
-              ),
-              maxTokens: Math.min(600, taskCfg.maxTokens),
-              temperature: taskCfg.temperature,
-            });
-            await ctx.runMutation(internal.ai.recordAiUsage, {
+            const bodyRes = await runTrackedAiCall(ctx, {
               userId: params.userId,
               userName: "Autoetiquetado correo",
               task: "mail_triage",
               model: aiConfig.chatModel,
-              ...bodyRes.usage,
-              ok: true,
+              run: () =>
+                callDeepSeekJsonWithUsage({
+                  baseUrl: aiConfig.baseUrl,
+                  apiKey: aiConfig.apiKey,
+                  model: aiConfig.chatModel,
+                  messages: buildSingleBodyMessages(
+                    candidate,
+                    bodyText,
+                    taskCfg.customPrompt,
+                  ),
+                  maxTokens: Math.min(600, taskCfg.maxTokens),
+                  temperature: taskCfg.temperature,
+                }),
             });
             const rawSingle = bodyRes.content;
             const bodyPred = parseMailTriageSingleResponse(
@@ -479,9 +479,10 @@ export const analyzeMessageWithBody = action({
       );
     }
 
-    await ctx.runMutation(internal.ai.admitUserUsage, {
+    await admitAiExecution(ctx, {
       userId: context.userId,
-      limit: aiConfig.rateLimitPerHour,
+      rateLimitPerHour: aiConfig.rateLimitPerHour,
+      monthlyTokenBudget: aiConfig.monthlyTokenBudget,
     });
 
     let bodyText = context.cachedBodies[candidate.messageId] ?? "";
@@ -493,25 +494,24 @@ export const analyzeMessageWithBody = action({
     }
 
     const taskCfg = aiConfig.taskParams.mail_triage;
-    const singleRes = await callDeepSeekJsonWithUsage({
-      baseUrl: aiConfig.baseUrl,
-      apiKey: aiConfig.apiKey,
-      model: aiConfig.chatModel,
-      messages: buildSingleBodyMessages(
-        candidate,
-        bodyText || candidate.snippet,
-        taskCfg.customPrompt,
-      ),
-      maxTokens: Math.min(600, taskCfg.maxTokens),
-      temperature: taskCfg.temperature,
-    });
-    await ctx.runMutation(internal.ai.recordAiUsage, {
+    const singleRes = await runTrackedAiCall(ctx, {
       userId: context.userId,
       userName: "Autoetiquetado correo",
       task: "mail_triage",
       model: aiConfig.chatModel,
-      ...singleRes.usage,
-      ok: true,
+      run: () =>
+        callDeepSeekJsonWithUsage({
+          baseUrl: aiConfig.baseUrl,
+          apiKey: aiConfig.apiKey,
+          model: aiConfig.chatModel,
+          messages: buildSingleBodyMessages(
+            candidate,
+            bodyText || candidate.snippet,
+            taskCfg.customPrompt,
+          ),
+          maxTokens: Math.min(600, taskCfg.maxTokens),
+          temperature: taskCfg.temperature,
+        }),
     });
     const rawSingle = singleRes.content;
 

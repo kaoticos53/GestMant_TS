@@ -11,9 +11,9 @@ import {
 } from "./_generated/server";
 import { createOrReuseJob } from "./backgroundJobs";
 import { readAccount, requireMailboxMember } from "./mailAccounts";
-import { decryptSecret, encryptSecret } from "./_auth/secretCrypto";
+import { encryptSecret } from "./_auth/secretCrypto";
+import { resolveMailAuth } from "./_mail/auth";
 import { MailSoapError, postSoap } from "./_mail/soap";
-import { parseAuthResponse } from "../lib/mailClient/auth";
 import { classifyHttpFailure } from "../lib/mailClient/errors";
 import { parseMailFolders } from "../lib/mailClient/folders";
 import {
@@ -22,7 +22,6 @@ import {
   parseSearchResponse,
 } from "../lib/mailClient/search";
 import {
-  buildAuthRequest,
   buildGetFolderRequest,
   buildSearchRequest,
   buildSyncRequest,
@@ -35,7 +34,6 @@ import {
 import type { MailFolder, MailHeader } from "../lib/mailClient/types";
 
 const PAGE_SIZE = 500;
-const TOKEN_MARGIN_MS = 6 * 60 * 60 * 1000;
 const LEASE_MS = 15 * 60 * 1000;
 const CRON_INTERVAL_MS = 50 * 60 * 1000;
 const CRON_GAP_MS = 2_000;
@@ -325,26 +323,7 @@ class ReauthRequiredError extends Error {
 async function resolveAuth(
   session: SyncSession,
 ): Promise<{ authToken: string; expiresAt: number }> {
-  if (
-    session.authToken.trim() !== "" &&
-    session.tokenExpiresAt > Date.now() + TOKEN_MARGIN_MS
-  ) {
-    return {
-      authToken: await decryptSecret(session.authToken),
-      expiresAt: session.tokenExpiresAt,
-    };
-  }
-  if (session.password.trim() === "") throw new ReauthRequiredError();
-
-  const password = await decryptSecret(session.password);
-  if (password.trim() === "") throw new ReauthRequiredError();
-  const auth = parseAuthResponse(
-    await postSoap(buildAuthRequest({ account: session.email, password })),
-  );
-  return {
-    authToken: auth.authToken,
-    expiresAt: Date.now() + auth.lifetimeMs,
-  };
+  return await resolveMailAuth(session, () => new ReauthRequiredError());
 }
 
 function incompleteTraversal(folder: MailFolder): ConvexError<string> {

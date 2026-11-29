@@ -1,5 +1,5 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
+import { requireActiveMember } from "./_auth/actor";
 import {
   DEFAULT_WORK_WITHOUT_TRACE_DAYS,
   DEFAULT_WORK_WITHOUT_TRACE_ROLES,
@@ -25,14 +25,10 @@ const SETTINGS_KEY = "default";
 
 /** Sesión iniciada: el panel necesita los ajustes para pintar el aviso. */
 async function requireSession(ctx: QueryCtx | MutationCtx) {
-  const userId = await getAuthUserId(ctx);
-  const user = userId === null ? null : await ctx.db.get(userId);
-  if (!user) {
-    throw new ConvexError(
-      "Debes iniciar sesión para consultar el aviso de trabajo sin constancia.",
-    );
-  }
-  return user;
+  return await requireActiveMember(
+    ctx,
+    "Debes iniciar sesión para consultar el aviso de trabajo sin constancia.",
+  );
 }
 
 /** Quien coordina las incidencias decide el margen y a quién le llega. */
