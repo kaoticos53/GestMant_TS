@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import type { GlobalSearchProps, QuickAction } from "../types";
 import { buildSearchGroupsFromResponse } from "../helpers";
 
@@ -23,24 +24,11 @@ export function useGlobalSearch({
   const [engaged, setEngaged] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const effectiveQuery = useDebouncedSearch(query, 160);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const next = query.trim();
-    const timer = window.setTimeout(
-      () => {
-        setDebouncedQuery(next);
-      },
-      next ? 160 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
-  const effectiveQuery = query.trim() ? debouncedQuery : "";
   const response = useQuery(
     api.search.global,
     engaged && effectiveQuery ? { query: effectiveQuery } : "skip",

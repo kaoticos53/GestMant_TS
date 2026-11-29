@@ -1,3 +1,4 @@
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { isActiveJobStatus } from "@/lib/backgroundJobs";
 import {
@@ -9,7 +10,7 @@ import { pageWindow } from "@/lib/pagination";
 import { getErrorMessage } from "@/lib/workshop";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { MobilePane } from "./components/MailboxSidebar";
 import { MAILBOX_PAGE_SIZE } from "./helpers";
@@ -39,7 +40,6 @@ export function useMailboxViewController(onOpenSettings?: () => void) {
 
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [tagFilter, setTagFilter] = useState<MailTagId | "all">("all");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [withAttachments, setWithAttachments] = useState(false);
@@ -68,18 +68,7 @@ export function useMailboxViewController(onOpenSettings?: () => void) {
     page: 1,
   });
 
-  useEffect(() => {
-    const next = search.trim();
-    const timer = window.setTimeout(
-      () => {
-        setDebouncedSearch(next);
-      },
-      next ? 200 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  const effectiveSearch = search.trim() ? debouncedSearch : "";
+  const effectiveSearch = useDebouncedSearch(search, 200);
 
   const activeFolder =
     folders?.find((folder) => folder.remoteId === selectedFolderId) ??
