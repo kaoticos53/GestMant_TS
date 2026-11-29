@@ -65,14 +65,14 @@ export function getRequestNextHint(
   if (!canManage) {
     return "La tramita quien gestiona los repuestos; desde aquí puedes seguirla.";
   }
-const STATUS_NEXT_STEP_HINTS: Record<string, string> = {
-  pendingSupplierQuote:
-    "Presupuesto pedido al proveedor: cuando llegue el material, entra y se aprueba.",
-  issued: "Material entregado: la petición se archiva cuando toque.",
-  returned: "El material se devolvió: si vuelve a hacer falta, se pide de nuevo.",
-  rejected: "Ya está cerrada: no se vuelve a tramitar.",
-  cancelled: "Ya está cerrada: no se vuelve a tramitar.",
-};
+  const STATUS_NEXT_STEP_HINTS: Record<string, string> = {
+    pendingSupplierQuote:
+      "Presupuesto pedido al proveedor: cuando llegue el material, entra y se aprueba.",
+    issued: "Material entregado: la petición se archiva cuando toque.",
+    returned: "El material se devolvió: si vuelve a hacer falta, se pide de nuevo.",
+    rejected: "Ya está cerrada: no se vuelve a tramitar.",
+    cancelled: "Ya está cerrada: no se vuelve a tramitar.",
+  };
 
   return (
     STATUS_NEXT_STEP_HINTS[status] ?? "Sin pasos disponibles ahora mismo."

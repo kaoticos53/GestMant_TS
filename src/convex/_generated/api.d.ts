@@ -41,6 +41,7 @@ import type * as _partRequests_incidentSync from "../_partRequests/incidentSync.
 import type * as _partRequests_trash from "../_partRequests/trash.js";
 import type * as _purchasing_helpers from "../_purchasing/helpers.js";
 import type * as _purchasing_queries from "../_purchasing/queries.js";
+import type * as _seed_sampleData from "../_seed/sampleData.js";
 import type * as _stats_dashboardStats from "../_stats/dashboardStats.js";
 import type * as _storage_urls from "../_storage/urls.js";
 import type * as ai from "../ai.js";
@@ -149,6 +150,7 @@ declare const fullApi: ApiFromModules<{
   "_partRequests/trash": typeof _partRequests_trash;
   "_purchasing/helpers": typeof _purchasing_helpers;
   "_purchasing/queries": typeof _purchasing_queries;
+  "_seed/sampleData": typeof _seed_sampleData;
   "_stats/dashboardStats": typeof _stats_dashboardStats;
   "_storage/urls": typeof _storage_urls;
   ai: typeof ai;
