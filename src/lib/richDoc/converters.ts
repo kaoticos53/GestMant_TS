@@ -10,6 +10,44 @@ import {
   type RichMark,
 } from "./types";
 
+export type RichBlockVisitor<R, C = void> = {
+  [K in RichBlock["type"]]: (
+    block: Extract<RichBlock, { type: K }>,
+    ctx: C,
+  ) => R;
+};
+
+export function visitRichBlock<R>(
+  block: RichBlock,
+  visitor: RichBlockVisitor<R, void>,
+): R;
+export function visitRichBlock<R, C>(
+  block: RichBlock,
+  visitor: RichBlockVisitor<R, C>,
+  ctx: C,
+): R;
+export function visitRichBlock<R, C>(
+  block: RichBlock,
+  visitor: RichBlockVisitor<R, C>,
+  ctx?: C,
+): R {
+  const handler = visitor[block.type] as (
+    b: RichBlock,
+    c: C | undefined,
+  ) => R;
+  return handler(block, ctx);
+}
+
+const PLAIN_TEXT_VISITOR: RichBlockVisitor<string> = {
+  paragraph: (block) => inlineText(block.inline),
+  heading: (block) => inlineText(block.inline),
+  list: (block) =>
+    block.items.map((item) => item.map(richBlockText).join("\n")).join("\n"),
+  quote: (block) => block.blocks.map(richBlockText).join("\n"),
+  image: () => "",
+  divider: () => "",
+};
+
 /** El texto de un trozo, sin sus marcas. */
 export function inlineText(inline: readonly RichInline[]): string {
   return inline.map((run) => run.text).join("");
@@ -17,19 +55,7 @@ export function inlineText(inline: readonly RichInline[]): string {
 
 /** El texto que se lee de un bloque. Una imagen se ve, no se lee. */
 export function richBlockText(block: RichBlock): string {
-  switch (block.type) {
-    case "paragraph":
-    case "heading":
-      return inlineText(block.inline);
-    case "list":
-      return block.items
-        .map((item) => item.map(richBlockText).join("\n"))
-        .join("\n");
-    case "quote":
-      return block.blocks.map(richBlockText).join("\n");
-    default:
-      return "";
-  }
+  return visitRichBlock(block, PLAIN_TEXT_VISITOR);
 }
 
 /** El texto de unos bloques, con los huecos que dejan sus saltos ya recortados. */
@@ -53,18 +79,18 @@ export function richDocToPlainText(
   return plainTextOf(richDocBlocks(value));
 }
 
+const HAS_IMAGE_VISITOR: RichBlockVisitor<boolean> = {
+  image: () => true,
+  list: (block) => block.items.some((item) => item.some(hasImage)),
+  quote: (block) => block.blocks.some(hasImage),
+  paragraph: () => false,
+  heading: () => false,
+  divider: () => false,
+};
+
 /** ¿Hay alguna imagen en el documento, aunque no diga nada? */
 export function hasImage(block: RichBlock): boolean {
-  switch (block.type) {
-    case "image":
-      return true;
-    case "list":
-      return block.items.some((item) => item.some(hasImage));
-    case "quote":
-      return block.blocks.some(hasImage);
-    default:
-      return false;
-  }
+  return visitRichBlock(block, HAS_IMAGE_VISITOR);
 }
 
 /** El HTML del editor: lo que se le da a TipTap para que lo abra y lo edite. */
@@ -92,28 +118,28 @@ export function safeHref(href: string | undefined): string | undefined {
   return undefined;
 }
 
+const HTML_VISITOR: RichBlockVisitor<string> = {
+  paragraph: (block) => `<p>${inlineToHtml(block.inline)}</p>`,
+  heading: (block) =>
+    `<h${block.level}>${inlineToHtml(block.inline)}</h${block.level}>`,
+  list: (block) =>
+    `<${block.ordered ? "ol" : "ul"}>${block.items
+      .map((item) => `<li>${item.map(blockToHtml).join("")}</li>`)
+      .join("")}</${block.ordered ? "ol" : "ul"}>`,
+  quote: (block) =>
+    `<blockquote>${block.blocks.map(blockToHtml).join("")}</blockquote>`,
+  image: (block) => {
+    const src = safeSrc(block.src);
+    if (!src) return "";
+    return `<img src="${escapeHtml(src)}"${
+      block.alt ? ` alt="${escapeHtml(block.alt)}"` : ""
+    }${block.title ? ` title="${escapeHtml(block.title)}"` : ""}>`;
+  },
+  divider: () => "<hr>",
+};
+
 export function blockToHtml(block: RichBlock): string {
-  switch (block.type) {
-    case "paragraph":
-      return `<p>${inlineToHtml(block.inline)}</p>`;
-    case "heading":
-      return `<h${block.level}>${inlineToHtml(block.inline)}</h${block.level}>`;
-    case "list":
-      return `<${block.ordered ? "ol" : "ul"}>${block.items
-        .map((item) => `<li>${item.map(blockToHtml).join("")}</li>`)
-        .join("")}</${block.ordered ? "ol" : "ul"}>`;
-    case "quote":
-      return `<blockquote>${block.blocks.map(blockToHtml).join("")}</blockquote>`;
-    case "image": {
-      const src = safeSrc(block.src);
-      if (!src) return "";
-      return `<img src="${escapeHtml(src)}"${
-        block.alt ? ` alt="${escapeHtml(block.alt)}"` : ""
-      }${block.title ? ` title="${escapeHtml(block.title)}"` : ""}>`;
-    }
-    case "divider":
-      return "<hr>";
-  }
+  return visitRichBlock(block, HTML_VISITOR);
 }
 
 export const MARK_TAGS: Record<RichMark, string> = {
@@ -156,28 +182,28 @@ export function markdownOf(blocks: readonly RichBlock[]): string {
   return blocks.map((block) => markdownBlock(block, 0)).join("\n\n");
 }
 
+const MARKDOWN_VISITOR: RichBlockVisitor<string, number> = {
+  paragraph: (block) => inlineToMarkdown(block.inline),
+  heading: (block) =>
+    `${"#".repeat(block.level)} ${inlineToMarkdown(block.inline)}`,
+  quote: (block) =>
+    markdownOf(block.blocks)
+      .split("\n")
+      .map((line) => (line === "" ? ">" : `> ${line}`))
+      .join("\n"),
+  list: (block, depth) =>
+    block.items
+      .map((item, index) => markdownItem(item, index, block.ordered, depth))
+      .join("\n"),
+  image: (block) =>
+    `![${block.alt ?? ""}](${block.src}${
+      block.title ? ` "${block.title}"` : ""
+    })`,
+  divider: () => "---",
+};
+
 export function markdownBlock(block: RichBlock, depth: number): string {
-  switch (block.type) {
-    case "paragraph":
-      return inlineToMarkdown(block.inline);
-    case "heading":
-      return `${"#".repeat(block.level)} ${inlineToMarkdown(block.inline)}`;
-    case "quote":
-      return markdownOf(block.blocks)
-        .split("\n")
-        .map((line) => (line === "" ? ">" : `> ${line}`))
-        .join("\n");
-    case "list":
-      return block.items
-        .map((item, index) => markdownItem(item, index, block.ordered, depth))
-        .join("\n");
-    case "image":
-      return `![${block.alt ?? ""}](${block.src}${
-        block.title ? ` "${block.title}"` : ""
-      })`;
-    case "divider":
-      return "---";
-  }
+  return visitRichBlock(block, MARKDOWN_VISITOR, depth);
 }
 
 export function markdownItem(

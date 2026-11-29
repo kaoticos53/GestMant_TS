@@ -1,4 +1,5 @@
 import type { Id } from "../convex/_generated/dataModel";
+import type { BinaryFetchTransport } from "./binaryFetch";
 import { compressImageFile } from "./imageCompress";
 
 /**
@@ -177,8 +178,9 @@ export const MAX_REPORT_IMAGES = 6;
 export async function uploadToStorage(
   uploadUrl: string,
   file: File,
+  transport: BinaryFetchTransport = fetch,
 ): Promise<Id<"_storage">> {
-  const response = await fetch(uploadUrl, {
+  const response = await transport(uploadUrl, {
     method: "POST",
     headers: { "Content-Type": file.type || "application/octet-stream" },
     body: file,

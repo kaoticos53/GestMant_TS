@@ -49,35 +49,26 @@ export class ReportBlockRenderer {
     this.loadImage = loadImage;
   }
 
+  private readonly blockHandlers: {
+    [K in ReportBlock["type"]]: (
+      block: Extract<ReportBlock, { type: K }>,
+    ) => void | Promise<void>;
+  } = {
+    heading: (block) => this.heading(block),
+    paragraph: (block) =>
+      this.paragraph(parseReportInline(block.text), CONTENT_WIDTH, MARGIN.left, 10),
+    item: (block) => this.item(block),
+    quote: (block) => this.quote(block),
+    table: (block) => this.table(block),
+    image: (block) => this.image(block),
+    rule: () => this.rule(),
+  };
+
   async renderBlock(block: ReportBlock): Promise<void> {
-    switch (block.type) {
-      case "heading":
-        this.heading(block);
-        return;
-      case "paragraph":
-        this.paragraph(
-          parseReportInline(block.text),
-          CONTENT_WIDTH,
-          MARGIN.left,
-          10,
-        );
-        return;
-      case "item":
-        this.item(block);
-        return;
-      case "quote":
-        this.quote(block);
-        return;
-      case "table":
-        this.table(block);
-        return;
-      case "image":
-        await this.image(block);
-        return;
-      case "rule":
-        this.rule();
-        return;
-    }
+    const handler = this.blockHandlers[block.type] as (
+      b: ReportBlock,
+    ) => void | Promise<void>;
+    await handler(block);
   }
 
   /** Una línea de texto: reserva su alto, la pinta y baja el cursor. */
