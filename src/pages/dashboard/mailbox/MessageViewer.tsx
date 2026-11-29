@@ -1,13 +1,6 @@
 import { Button } from "@/components/ui/button";
-import { api } from "@/convex/_generated/api";
-import { downloadFileFromUrl } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
-import {
-  formatDateTime,
-  formatFileSize,
-  getErrorMessage,
-} from "@/lib/workshop";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { formatDateTime, formatFileSize } from "@/lib/workshop";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -22,26 +15,18 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import {
   MAIL_TAG_IDS,
   MAIL_TAG_META,
-  type MailTagId,
 } from "@/lib/mailClient/tagging";
 import { HtmlFrame } from "./HtmlFrame";
 import { ShareMailDialog } from "./ShareMailDialog";
 import { senderLabel } from "./helpers";
 import type { MailboxHeader } from "./types";
-
-type OpenedMessage = (typeof api.mailBody.open)["_returnType"];
-type OpenedAttachment = OpenedMessage["attachments"][number];
-
-type ViewMode = "html" | "text";
-
-function attachmentName(attachment: OpenedAttachment): string {
-  return attachment.filename?.trim() || "Adjunto sin nombre";
-}
+import {
+  attachmentName,
+  useMessageViewerController,
+} from "./useMessageViewerController";
 
 /**
  * El visor de un mensaje. No escribe nada en el buzón: abrir descarga y cachea,
@@ -60,100 +45,24 @@ export function MessageViewer({
   onClose: () => void;
   onOpenSettings: () => void;
 }) {
-  const openMessage = useAction(api.mailBody.open);
-  const downloadAttachment = useAction(api.mailAttachments.download);
-  const setMessageTags = useMutation(api.mailTagging.setMessageTags);
-  const analyzeWithBody = useAction(api.mailTaggingActions.analyzeMessageWithBody);
-  const threadMessages = useQuery(
-    api.mailHeaders.listThread,
-    header.threadCount > 1 && header.conversationId
-      ? {
-          conversationId: header.conversationId,
-          folderRemoteId: header.folderRemoteId,
-        }
-      : "skip",
-  );
-  const [opened, setOpened] = useState<OpenedMessage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [mode, setMode] = useState<ViewMode>("html");
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
-  const [analyzingTags, setAnalyzingTags] = useState(false);
-
-  const currentTags = (header.tags ?? []) as MailTagId[];
-
-  const handleToggleTag = async (tagId: MailTagId) => {
-    const next = currentTags.includes(tagId)
-      ? currentTags.filter((t) => t !== tagId)
-      : [...currentTags, tagId].slice(0, 3);
-    try {
-      await setMessageTags({ messageId: header.messageId, tags: next });
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    }
-  };
-
-  const handleAnalyzeWithBody = async () => {
-    setAnalyzingTags(true);
-    try {
-      const res = await analyzeWithBody({ messageId: header.messageId });
-      toast.success(`Etiquetado con cuerpo: ${res.reason}`);
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setAnalyzingTags(false);
-    }
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    void openMessage({ messageId: header.messageId })
-      .then((result) => {
-        if (cancelled) return;
-        setOpened(result);
-        setMode(result.html === null ? "text" : "html");
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled) setError(getErrorMessage(reason));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [header.messageId, openMessage, attempt]);
-
-  const handleRetry = () => {
-    setOpened(null);
-    setError(null);
-    setLoading(true);
-    setAttempt((value) => value + 1);
-  };
-
-  const handleDownload = async (attachment: OpenedAttachment) => {
-    setDownloading(attachment.id);
-    try {
-      const result = await downloadAttachment({ attachmentId: attachment.id });
-      // La URL del adjunto vive en la API: un <a download> directo abriría el
-      // .eml en la pestaña y se llevaría por delante el buzón. El helper lo
-      // trae, lo envuelve como binario y lo guarda desde el origen de la app.
-      await downloadFileFromUrl(
-        result.url,
-        result.filename ?? attachmentName(attachment),
-      );
-    } catch (reason) {
-      toast.error(getErrorMessage(reason));
-    } finally {
-      setDownloading(null);
-    }
-  };
-
-  const downloadable =
-    opened?.attachments.filter((attachment) => attachment.filename !== null) ??
-    [];
+  const {
+    threadMessages,
+    opened,
+    loading,
+    error,
+    mode,
+    setMode,
+    downloading,
+    sharing,
+    setSharing,
+    analyzingTags,
+    currentTags,
+    downloadable,
+    handleToggleTag,
+    handleAnalyzeWithBody,
+    handleRetry,
+    handleDownload,
+  } = useMessageViewerController(header);
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
