@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { toast } from "sonner";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { useAsyncToastAction } from "@/hooks/use-async-toast-action";
 import { downloadText } from "@/lib/export";
 import { downloadPdf, loadPdfImage } from "@/lib/pdfBrowser";
 import {
@@ -34,9 +34,6 @@ export function useIncidentExport({
   trail,
   currentUserName,
 }: UseIncidentExportProps) {
-  const [preparingPdf, setPreparingPdf] = useState(false);
-  const [preparingPackage, setPreparingPackage] = useState(false);
-
   const reportContent = () =>
     incidentReport({
       incident,
@@ -61,9 +58,8 @@ export function useIncidentExport({
     }
   };
 
-  const handleDownloadReportPackage = async () => {
-    setPreparingPackage(true);
-    try {
+  const { running: preparingPackage, execute: handleDownloadReportPackage } =
+    useAsyncToastAction(async () => {
       const pack = await reportPackage({
         markdown: reportContent(),
         markdownName: incidentReportFilename(incident.reference),
@@ -86,28 +82,17 @@ export function useIncidentExport({
           `Paquete de ${incident.reference} descargado ${fotos} · faltó ${pack.missing.join(", ")}`,
         );
       }
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setPreparingPackage(false);
-    }
-  };
+    });
 
-  const handleDownloadReportPdf = async () => {
-    setPreparingPdf(true);
-    try {
+  const { running: preparingPdf, execute: handleDownloadReportPdf } =
+    useAsyncToastAction(async () => {
       const bytes = await reportToPdf(reportContent(), {
         footer: `Parte de ${incident.reference} · Pulso Taller`,
         loadImage: loadPdfImage,
       });
       downloadPdf(incidentReportPdfFilename(incident.reference), bytes);
       toast.success(`Parte de ${incident.reference} en PDF descargado`);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setPreparingPdf(false);
-    }
-  };
+    });
 
   return {
     preparingPdf,

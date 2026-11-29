@@ -1,12 +1,12 @@
-import { useState } from "react";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { useAsyncToastAction } from "@/hooks/use-async-toast-action";
 import {
   equipmentRecord,
   equipmentRecordPdfFilename,
 } from "@/lib/equipmentRecord";
 import { downloadPdf, loadPdfImage } from "@/lib/pdfBrowser";
 import { reportToPdf } from "@/lib/reportPdf";
-import { equipmentLabel, getErrorMessage } from "@/lib/workshop";
+import { equipmentLabel } from "@/lib/workshop";
 import { toast } from "sonner";
 import type { ManualDoc } from "../../ManualsView";
 import type { EquipmentDoc, RecordDoc } from "../types";
@@ -29,11 +29,8 @@ export function useEquipmentPdfExport({
   requests,
   maintenance = [],
 }: UseEquipmentPdfExportOptions) {
-  const [exporting, setExporting] = useState(false);
-
-  const handleExport = async () => {
-    setExporting(true);
-    try {
+  const { running: exporting, execute: handleExport } = useAsyncToastAction(
+    async () => {
       const bytes = await reportToPdf(
         equipmentRecord(item, {
           manuals,
@@ -57,12 +54,8 @@ export function useEquipmentPdfExport({
       );
       downloadPdf(equipmentRecordPdfFilename(equipmentLabel(item)), bytes);
       toast.success("Ficha del equipo descargada en PDF");
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setExporting(false);
-    }
-  };
+    },
+  );
 
   return {
     exporting,
