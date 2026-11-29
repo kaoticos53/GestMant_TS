@@ -15,6 +15,7 @@ import {
   type MailCheckResult,
   type MailProvider,
 } from "../lib/mail";
+import { isAdminUser } from "../lib/roles";
 import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
@@ -315,7 +316,7 @@ export const canConfigure = internalQuery({
       user !== null &&
       user.active !== false &&
       user.isAnonymous !== true &&
-      user.role === "admin"
+      isAdminUser(user)
     );
   },
 });

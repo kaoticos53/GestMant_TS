@@ -5,7 +5,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { ROLES } from "./schema";
+import { isAdminUser } from "../lib/roles";
 
 /**
  * La reserva de mantenimiento del taller.
@@ -65,7 +65,7 @@ async function assertActiveAdmin(
     !user ||
     user.active === false ||
     user.isAnonymous === true ||
-    user.role !== ROLES.ADMIN
+    !isAdminUser(user)
   ) {
     throw new ConvexError(
       "Solo un administrador activo puede reservar el mantenimiento del taller.",

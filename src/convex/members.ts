@@ -310,8 +310,9 @@ export const createUser = action({
     if (!name) throw new ConvexError("Indica tu nombre y apellidos.");
     const email = normalizeEmail(args.email);
     assertValidEmail(email);
-    if (args.password.length < 8) {
-      throw new ConvexError("La contraseña debe tener al menos 8 caracteres.");
+    const pwdIssue = validatePassword(args.password);
+    if (pwdIssue !== null) {
+      throw new ConvexError(pwdIssue);
     }
     const existing = await ctx.runQuery(internal.members.findUserByEmail, {
       email,

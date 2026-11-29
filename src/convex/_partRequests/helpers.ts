@@ -1,13 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { hasCapability } from "../permissions";
-import {
-  canEditRequest,
-  nextRequestStatus,
-  type RequestAction,
-} from "../../lib/requestFlow";
 import { richDocToPlainText, richDocToStore } from "../../lib/richDoc";
 
 /** Toda la gestión de peticiones requiere sesión iniciada. */
@@ -137,26 +132,4 @@ export function buildPart(payload: PartPayload) {
       ? { purchaseUrl: payload.purchaseUrl.trim() }
       : {}),
   };
-}
-
-export async function assertPending(ctx: QueryCtx, requestId: Id<"partRequests">) {
-  const request = await ctx.db.get(requestId);
-  if (!request) throw new ConvexError("La petición ya no existe.");
-  if (!canEditRequest(request.status)) {
-    throw new ConvexError(
-      `La petición ${request.reference} ya fue resuelta y no puede modificarse.`,
-    );
-  }
-  return request;
-}
-
-/** El paso, o el aviso de por qué no se puede dar desde donde está. */
-export function requireRequestStep(
-  request: Doc<"partRequests">,
-  action: RequestAction,
-  blocked: (status: Doc<"partRequests">["status"]) => string,
-): Doc<"partRequests">["status"] {
-  const next = nextRequestStatus(request.status, action, request.heldFrom);
-  if (next === null) throw new ConvexError(blocked(request.status));
-  return next;
 }

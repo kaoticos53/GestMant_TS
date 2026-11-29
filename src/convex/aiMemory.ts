@@ -19,6 +19,7 @@ import {
   formatEquipmentMovementChunk,
   formatIncidentChunk,
   formatMailChunk,
+  formatManualChunk,
   formatPartChunk,
   formatPurchaseOrderChunk,
   formatRequestChunk,
@@ -236,15 +237,15 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
   }
 
   for (const manual of manuals) {
-    desired.push({
-      scope: "shared",
-      module: "manuals",
-      entityId: manual._id,
-      reference: manual.title,
-      title: manual.title,
-      compactText: `[Manual | ${manual.type}] ${manual.title}${manual.brand ? ` · ${manual.brand}` : ""}${manual.model ? ` ${manual.model}` : ""}`,
-      tags: [manual.type, manual.brand ?? ""].filter(Boolean),
-    });
+    desired.push(
+      formatManualChunk({
+        id: manual._id,
+        title: manual.title,
+        type: manual.type,
+        brand: manual.brand,
+        model: manual.model,
+      }),
+    );
   }
 
   for (const req of requests) {
@@ -1155,7 +1156,10 @@ async function buildWorkshopDraft(
         equipmentKind: inc.equipmentKind,
         model: inc.model,
         serialNumber: inc.serialNumber,
-        description: inc.description,
+        description: richDocToPlainText(inc.description),
+        resolution: inc.resolvedNote
+          ? richDocToPlainText(inc.resolvedNote)
+          : undefined,
       });
     }
     case "equipment": {
@@ -1191,15 +1195,13 @@ async function buildWorkshopDraft(
     case "manuals": {
       const manual = await ctx.db.get(entityId as Id<"manuals">);
       if (!manual) return null;
-      return {
-        scope: "shared",
-        module: "manuals",
-        entityId: manual._id,
-        reference: manual._id,
+      return formatManualChunk({
+        id: manual._id,
         title: manual.title,
-        compactText: `[Manual | ${manual.type}] ${manual.title}${manual.brand ? ` · ${manual.brand}` : ""}${manual.model ? ` ${manual.model}` : ""}`,
-        tags: [manual.type, manual.brand ?? ""].filter(Boolean),
-      };
+        type: manual.type,
+        brand: manual.brand,
+        model: manual.model,
+      });
     }
     case "requests": {
       const req = await ctx.db.get(entityId as Id<"partRequests">);

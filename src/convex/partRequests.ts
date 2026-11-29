@@ -137,9 +137,9 @@ export const list = query({
     const status = args.status;
     const requests = status
       ? await ctx.db
-          .query("partRequests")
-          .withIndex("by_status", (q) => q.eq("status", status))
-          .collect()
+        .query("partRequests")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .collect()
       : await ctx.db.query("partRequests").collect();
 
     // Lo retirado no está en ninguna de las dos caras de la cola: ni en el día a
@@ -190,15 +190,15 @@ export const paginatedList = query({
     const status = args.status;
     const paginated = status
       ? await ctx.db
-          .query("partRequests")
-          .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
-          .order("desc")
-          .paginate(args.paginationOpts)
+        .query("partRequests")
+        .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+        .order("desc")
+        .paginate(args.paginationOpts)
       : await ctx.db
-          .query("partRequests")
-          .withIndex("by_createdAt")
-          .order("desc")
-          .paginate(args.paginationOpts);
+        .query("partRequests")
+        .withIndex("by_createdAt")
+        .order("desc")
+        .paginate(args.paginationOpts);
 
     const live = paginated.page.filter(
       (request) => request.deletedAt === undefined,
@@ -646,17 +646,17 @@ export const replaceLine = mutation({
         idx !== index
           ? line
           : {
-              sparePartId: newPart._id,
-              code: newPart.code,
-              name: newPart.name,
-              quantity: nextQty,
-              ...(existingLine.deliveredQuantity !== undefined && !isChangingPart
-                ? { deliveredQuantity: existingLine.deliveredQuantity }
-                : {}),
-              ...(existingLine.deliveredAt !== undefined && !isChangingPart
-                ? { deliveredAt: existingLine.deliveredAt }
-                : {}),
-            },
+            sparePartId: newPart._id,
+            code: newPart.code,
+            name: newPart.name,
+            quantity: nextQty,
+            ...(existingLine.deliveredQuantity !== undefined && !isChangingPart
+              ? { deliveredQuantity: existingLine.deliveredQuantity }
+              : {}),
+            ...(existingLine.deliveredAt !== undefined && !isChangingPart
+              ? { deliveredAt: existingLine.deliveredAt }
+              : {}),
+          },
       );
 
       await ctx.db.patch(request._id, { lines: nextLines });
@@ -955,7 +955,7 @@ export const cancel = mutation({
           : status === REQUEST_STATUSES.ISSUED
             ? `Antes de cancelar la petición ${request.reference}, devuélvela desde «Devolver material».`
             : status === REQUEST_STATUSES.APPROVED ||
-                status === REQUEST_STATUSES.RETURNED
+              status === REQUEST_STATUSES.RETURNED
               ? `La petición ${request.reference} tiene material comprometido: para cancelarla primero gestiona la devolución o reintegro de stock.`
               : `Solo se pueden cancelar las peticiones pendientes, en espera o pendientes de presupuesto (la ${request.reference} está en ${status}).`,
       );

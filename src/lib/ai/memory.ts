@@ -190,6 +190,24 @@ export function formatRequestChunk(req: {
   };
 }
 
+export function formatManualChunk(manual: {
+  id: string;
+  title: string;
+  type: string;
+  brand?: string;
+  model?: string;
+}): MemoryChunkDraft {
+  return {
+    scope: "shared",
+    module: "manuals",
+    entityId: manual.id,
+    reference: manual.title,
+    title: manual.title,
+    compactText: `[Manual | ${manual.type}] ${manual.title}${manual.brand ? ` · ${manual.brand}` : ""}${manual.model ? ` ${manual.model}` : ""}`,
+    tags: [manual.type, manual.brand ?? ""].filter(Boolean),
+  };
+}
+
 export function formatPurchaseOrderChunk(po: {
   id: string;
   reference: string;

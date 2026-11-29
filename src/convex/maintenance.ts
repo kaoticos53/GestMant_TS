@@ -1,31 +1,22 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { QueryCtx, mutation, query } from "./_generated/server";
+import { requireActiveMember } from "./_auth/actor";
 import { hasCapability, memberOrNull } from "./permissions";
 import { richDocToStore } from "../lib/richDoc";
 
-/** El historial requiere sesión iniciada (lo pueden consultar los técnicos). */
-async function requireUser(ctx: QueryCtx) {
-  const userId = await getAuthUserId(ctx);
-  if (userId === null) {
-    throw new ConvexError(
-      "Debes iniciar sesión para consultar el historial de mantenimiento.",
-    );
-  }
-  return userId;
-}
-
 /** Escrituras: capacidad «manageEquipment» (fail-closed, admin siempre). */
 async function requireManager(ctx: QueryCtx) {
-  const userId = await requireUser(ctx);
-  const user = await ctx.db.get(userId);
-  if (!user || !(await hasCapability(ctx, user, "manageEquipment"))) {
+  const user = await requireActiveMember(
+    ctx,
+    "Debes iniciar sesión para registrar intervenciones.",
+  );
+  if (!(await hasCapability(ctx, user, "manageEquipment"))) {
     throw new ConvexError(
       "No tienes permisos para registrar intervenciones. Revisa la configuración de tu rol con el administrador.",
     );
   }
-  return userId;
+  return user._id;
 }
 
 /** Historial completo, de la intervención más reciente a la más antigua. */

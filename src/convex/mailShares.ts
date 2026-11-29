@@ -13,6 +13,7 @@ import {
 import { logSecurityEvent } from "./audit";
 import { readAccount, requireMailboxMember } from "./mailAccounts";
 import type { Capability } from "../lib/permissions";
+import { isAdminUser } from "../lib/roles";
 import { hasCapability, memberOrNull, requireAdmin } from "./permissions";
 import { resolveDestination } from "./_mailShares/destinations";
 import { wipeShareContent } from "./_mailShares/purge";
@@ -720,13 +721,13 @@ async function audienceFor(
     inTrash = (await resolveDestination(ctx, type, destinationId)).deleted;
   } catch {
     // El destino ya no existe: solo queda la papelera administrativa.
-    return user.role === "admin" ? user : null;
+    return isAdminUser(user) ? user : null;
   }
 
   const canRead = canReadSharedMail({
     destinationType: type,
     destinationInTrash: inTrash,
-    isAdmin: user.role === "admin",
+    isAdmin: isAdminUser(user),
     active: user.active !== false,
     isAnonymous: user.isAnonymous === true,
     grants: await audienceGrants(ctx, user),

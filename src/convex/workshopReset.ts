@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalMutation, internalQuery } from "./_generated/server";
-import { ROLES } from "./schema";
+import { isAdminUser } from "../lib/roles";
 import { purgeForReset } from "./_mailShares/purge";
 
 /**
@@ -109,7 +109,7 @@ export const checkResetPermission = internalQuery({
     if (!user || user.active === false || user.isAnonymous === true) {
       return { allowed: false, reason: "session" };
     }
-    if (user.role !== ROLES.ADMIN) {
+    if (!isAdminUser(user)) {
       return { allowed: false, reason: "permission" };
     }
     return { allowed: true };
@@ -131,7 +131,7 @@ export const clearBatch = internalMutation({
     if (!user || user.active === false || user.isAnonymous === true) {
       throw new ConvexError(NO_SESSION_MESSAGE);
     }
-    if (user.role !== ROLES.ADMIN) {
+    if (!isAdminUser(user)) {
       throw new ConvexError(NO_PERMISSION_MESSAGE);
     }
 
