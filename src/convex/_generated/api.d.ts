@@ -18,6 +18,7 @@ import type * as _auth_actor from "../_auth/actor.js";
 import type * as _auth_hash from "../_auth/hash.js";
 import type * as _auth_secretCrypto from "../_auth/secretCrypto.js";
 import type * as _auth_secureMutation from "../_auth/secureMutation.js";
+import type * as _backup_restoreHelpers from "../_backup/restoreHelpers.js";
 import type * as _catalogs_resolve from "../_catalogs/resolve.js";
 import type * as _incidents_documents from "../_incidents/documents.js";
 import type * as _incidents_helpers from "../_incidents/helpers.js";
@@ -122,6 +123,7 @@ declare const fullApi: ApiFromModules<{
   "_auth/hash": typeof _auth_hash;
   "_auth/secretCrypto": typeof _auth_secretCrypto;
   "_auth/secureMutation": typeof _auth_secureMutation;
+  "_backup/restoreHelpers": typeof _backup_restoreHelpers;
   "_catalogs/resolve": typeof _catalogs_resolve;
   "_incidents/documents": typeof _incidents_documents;
   "_incidents/helpers": typeof _incidents_helpers;

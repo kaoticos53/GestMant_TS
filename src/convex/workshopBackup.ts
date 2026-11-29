@@ -5,21 +5,25 @@ import {
   BACKUP_TABLES,
   BACKUP_UNDO_WINDOW_MS,
   BACKUP_VERSION,
-  MAX_BACKUP_FILE_BYTES,
-  MAX_BACKUP_FILES_BYTES,
   backupMailShareRow,
   backupManifest,
-  collectBackupStorageIds,
-  decodeBackupFile,
-  encodeBackupFile,
   parseWorkshopBackup,
   remapBackupDocument,
   restoreMailShareRow,
-  type BackupFile,
   type BackupSummary,
   type BackupTableName,
   type WorkshopBackupPayload,
 } from "../lib/backup";
+import {
+  collectBackupFiles,
+  discardStoredFiles,
+  readBatch,
+  restoreTable,
+  storeBackupFiles,
+  walkChunks,
+  type BatchArgs,
+  type InsertedPairs,
+} from "./_backup/restoreHelpers";
 import { RESTORE_PHASE, ROLES } from "./schema";
 import { internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
@@ -183,8 +187,6 @@ export const clearBatch = internalMutation({
   },
 });
 
-type InsertedPairs = Array<{ oldId: string; newId: string }>;
-
 /** Argumentos de un lote: los mismos para escribirlo y para comprobarlo. */
 const batchArgs = {
   userId: v.id("users"),
@@ -253,33 +255,6 @@ async function insertBackupRows(
   }
 
   return createdPairs;
-}
-
-/** Nombre de tabla del archivo, ya comprobado contra las permitidas. */
-function restoreTable(tableName: string): BackupTableName {
-  const table = BACKUP_TABLES.find((t) => t === tableName);
-  if (!table) {
-    throw new ConvexError(`Tabla de backup no permitida: ${tableName}`);
-  }
-  return table;
-}
-
-/** Lote deserializado de la copia: filas y remapeo acumulado. */
-function readBatch(args: {
-  rowsJson: string;
-  idMapJson: string;
-  storageIdMapJson?: string;
-}) {
-  const rows = JSON.parse(args.rowsJson) as Array<Record<string, unknown>>;
-  const idEntries = JSON.parse(args.idMapJson) as Array<[string, string]>;
-  const storageEntries = args.storageIdMapJson
-    ? (JSON.parse(args.storageIdMapJson) as Array<[string, string]>)
-    : [];
-  return {
-    rows,
-    idMap: new Map<string, string>(idEntries),
-    storageIdMap: new Map<string, string>(storageEntries),
-  };
 }
 
 export const insertTableBatch = internalMutation({
@@ -952,17 +927,6 @@ export const logUndo = internalMutation({
   },
 });
 
-/** Filas por mutación: mismo tamaño para comprobar y para escribir. */
-const BACKUP_CHUNK_SIZE = 40;
-
-type BatchArgs = {
-  userId: Id<"users">;
-  table: BackupTableName;
-  rowsJson: string;
-  idMapJson: string;
-  storageIdMapJson: string;
-};
-
 /**
  * Pasa un lote por la comprobación previa y devuelve su remapeo. La
  * comprobación siempre se deshace lanzando el remapeo: si lo que llega no es
@@ -986,47 +950,6 @@ async function checkBackupBatch(
   throw new ConvexError(
     "La comprobación de la copia no se ha deshecho; no se ha restaurado nada.",
   );
-}
-
-/**
- * Recorre unas tablas —las de una copia o las del estado guardado— en el orden
- * topológico, lote a lote, y acumula el remapeo entre lotes. Devuelve las filas
- * que el lote correspondiente dice haber escrito.
- */
-async function walkChunks(
-  userId: Id<"users">,
-  tables: WorkshopBackupPayload["tables"],
-  storageIdMap: ReadonlyMap<string, string>,
-  run: (args: BatchArgs) => Promise<InsertedPairs>,
-  onChunk?: (progress: {
-    written: number;
-    table: BackupTableName;
-  }) => Promise<void>,
-): Promise<number> {
-  const idMap = new Map<string, string>();
-  let written = 0;
-
-  for (const table of BACKUP_TABLES) {
-    const rows = tables[table];
-    if (!rows || rows.length === 0) continue;
-
-    for (let i = 0; i < rows.length; i += BACKUP_CHUNK_SIZE) {
-      const pairs = await run({
-        userId,
-        table,
-        rowsJson: JSON.stringify(rows.slice(i, i + BACKUP_CHUNK_SIZE)),
-        idMapJson: JSON.stringify(Array.from(idMap.entries())),
-        storageIdMapJson: JSON.stringify(Array.from(storageIdMap.entries())),
-      });
-      for (const pair of pairs) idMap.set(pair.oldId, pair.newId);
-      // Solo cuentan las filas que de verdad volvieron: una copia de correo
-      // omitida por no encontrar su ficha no es un registro restaurado.
-      written += pairs.length;
-      await onChunk?.({ written, table });
-    }
-  }
-
-  return written;
 }
 
 /**
@@ -1478,91 +1401,6 @@ async function resolvePendingSnapshot(
  * de las propias filas —incluidas las imágenes incrustadas en una nota—, no de
  * todo el almacén: una copia no debe llevarse objetos que ya nadie usa.
  */
-async function collectBackupFiles(
-  ctx: ActionCtx,
-  userId: Id<"users">,
-  tables: WorkshopBackupPayload["tables"],
-): Promise<{ files: BackupFile[]; bytes: number }> {
-  const stored = await ctx.runQuery(internal.workshopBackup.listStorageFiles, {
-    userId,
-  });
-  const byId = new Map(stored.map((file) => [file.storageId, file]));
-  const ids = collectBackupStorageIds(tables, new Set(byId.keys()));
-  const files: BackupFile[] = [];
-  let bytes = 0;
-
-  for (const storageId of ids) {
-    const meta = byId.get(storageId);
-    const blob = await ctx.storage.get(storageId as Id<"_storage">);
-    if (!blob) {
-      throw new ConvexError(
-        "La copia no se ha podido generar: un archivo citado ya no está en el almacén.",
-      );
-    }
-    if (blob.size > MAX_BACKUP_FILE_BYTES) {
-      throw new ConvexError(
-        "La copia no se ha podido generar: un archivo supera el tamaño máximo que cabe en ella.",
-      );
-    }
-    bytes += blob.size;
-    if (bytes > MAX_BACKUP_FILES_BYTES) {
-      throw new ConvexError(
-        "La copia no se ha podido generar: entre todos los archivos superan el tamaño máximo que cabe en ella.",
-      );
-    }
-    const content = new Uint8Array(await blob.arrayBuffer());
-    files.push({
-      storageId,
-      contentType: blob.type || meta?.contentType || "application/octet-stream",
-      size: content.byteLength,
-      data: encodeBackupFile(content),
-    });
-  }
-
-  return { files, bytes };
-}
-
-/**
- * Vuelve a poner en el almacén los archivos de la copia y devuelve el remapeo
- * de sus ids. Los objetos nuevos se apuntan para poder retirarlos si la
- * restauración no llega a escribir las filas que los citan.
- */
-async function storeBackupFiles(
-  ctx: ActionCtx,
-  files: readonly BackupFile[] | undefined,
-  storedIds: Id<"_storage">[],
-): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  for (const file of files ?? []) {
-    const bytes = decodeBackupFile(file.data);
-    if (bytes.byteLength !== file.size) {
-      throw new ConvexError(
-        "Un archivo de la copia no coincide con el tamaño que declara.",
-      );
-    }
-    const stored = await ctx.storage.store(
-      new Blob([bytes], { type: file.contentType }),
-    );
-    storedIds.push(stored);
-    map.set(file.storageId, String(stored));
-  }
-  return map;
-}
-
-/** Retira los archivos nuevos de una restauración que no llegó a escribirse. */
-async function discardStoredFiles(
-  ctx: ActionCtx,
-  storedIds: readonly Id<"_storage">[],
-): Promise<void> {
-  for (const storageId of storedIds) {
-    try {
-      await ctx.storage.delete(storageId);
-    } catch {
-      // La limpieza nocturna los recogerá si el borrado no llega a tiempo.
-    }
-  }
-}
-
 /** Exporta una copia completa en JSON de todas las tablas operativas del taller. */
 export const exportBackup = action({
   args: {},
