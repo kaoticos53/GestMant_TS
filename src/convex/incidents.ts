@@ -20,6 +20,8 @@ import { syncEquipmentOperationalState } from "./_inventory/equipmentState";
 import { registerIncidentIntake } from "./incidentIntake";
 import { scheduleWorkshopMemorySync } from "./aiMemory";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
+import { trackingOf } from "./_incidents/projections";
+import { resolveSignedStorageUrls } from "./_storage/urls";
 import { notifyUsers } from "./notify";
 import { admitPublicLookup } from "./publicLookupLimits";
 import { memberOrNull, moderatorIds } from "./permissions";
@@ -30,9 +32,7 @@ import {
   type IncidentAction,
   type IncidentStepStatus,
 } from "../lib/incidentFlow";
-import type { PendingPart } from "../lib/incidentTracking";
 import { normalizePublicCode } from "../lib/publicCode";
-import { isRequestAwaitingDelivery, lineRemaining } from "../lib/requestFlow";
 import { richDocToPlainText, richDocToStore } from "../lib/richDoc";
 import {
   INCIDENT_PRIORITY_META,
@@ -214,21 +214,7 @@ async function resolveIncidentDocuments(
   documents: Doc<"incidents">["documents"],
   signUrls: boolean,
 ) {
-  const list = documents ?? [];
-  if (!signUrls) {
-    return list.map((document) => ({
-      ...document,
-      url: null as string | null,
-    }));
-  }
-  return await Promise.all(
-    list.map(async (document) => ({
-      ...document,
-      url: document.storageId
-        ? await ctx.storage.getUrl(document.storageId)
-        : null,
-    })),
-  );
+  return await resolveSignedStorageUrls(ctx, documents, signUrls);
 }
 
 /**
@@ -345,79 +331,6 @@ export const detail = query({
  * Se ordena por fecha de petición: lo que lleva más tiempo esperando va primero,
  * que es lo que se mira cuando se pregunta cuándo llega.
  */
-async function pendingPartsOf(
-  ctx: QueryCtx | MutationCtx,
-  incidentId: Id<"incidents">,
-): Promise<PendingPart[]> {
-  const requests = await ctx.db
-    .query("partRequests")
-    .withIndex("by_incident", (q) => q.eq("incidentId", incidentId))
-    .collect();
-  return requests
-    .filter(
-      (request) =>
-        request.deletedAt === undefined &&
-        isRequestAwaitingDelivery(request.status),
-    )
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .flatMap((request) =>
-      request.lines
-        .map((line) => ({
-          name: line.name,
-          quantity: lineRemaining(line, request.status),
-          since: request.createdAt,
-        }))
-        .filter((part) => part.quantity > 0),
-    );
-}
-
-/**
- * El recorte del seguimiento: lo que se enseña de una incidencia fuera del
- * expediente del taller. Lo sirven las dos consultas —la de quien notificó, por
- * su código (`byCode`), y la del taller, por su referencia (`byReference`)—, y por
- * eso habla en código y no en referencia.
- *
- * Es una lista de campos explícita a propósito —y no «todo menos esto»—: una
- * columna nueva del esquema no se cuela aquí sola, y las notas internas, el
- * expediente y quién dio cada paso del historial se quedan dentro.
- */
-async function trackingOf(
-  ctx: QueryCtx | MutationCtx,
-  incident: Doc<"incidents">,
-) {
-  return {
-    // El código, no la referencia: fuera del taller el caso se llama por el
-    // código que se le dio a quien notificó. La referencia es el número con el
-    // que el taller se cita entre sí y no sale de aquí.
-    code: incident.publicCode ?? null,
-    status: incident.status,
-    priority: incident.priority ?? INCIDENT_PRIORITIES.MEDIUM,
-    priorityNote: incident.priorityNote ?? null,
-    priorityChangedAt: incident.priorityChangedAt ?? null,
-    userNote: incident.userNote ?? null,
-    equipmentKind: incident.equipmentKind ?? null,
-    model: incident.model ?? null,
-    serialNumber: incident.serialNumber ?? null,
-    location: incident.location ?? null,
-    description: incident.description,
-    reportedAt: incident.reportedAt,
-    closedAt: incident.closedAt ?? null,
-    // Quién la lleva: el técnico y, si ha pasado por taller, su responsable.
-    assigneeName: incident.assigneeName ?? null,
-    workshopAssigneeName: incident.workshopAssigneeName ?? null,
-    // El historial, solo con el paso y su fecha: lo que cuenta cada paso y quién
-    // lo dio es el cuaderno del taller, no lo que se le enseña al notificador.
-    history: incident.history.map((entry) => ({
-      status: entry.status,
-      at: entry.at,
-    })),
-    // Qué falta, en concreto: los repuestos que aún no han llegado, con su
-    // cantidad y desde cuándo se esperan. Es la respuesta a «¿por qué no está
-    // todavía?» sin tener que abrir la petición.
-    pendingParts: await pendingPartsOf(ctx, incident._id),
-  };
-}
-
 /**
  * Seguir una incidencia por el código que se le dio a quien la notificó
  * («A7K2-QX9M»). Es la puerta de fuera del taller: la que usan el invitado que

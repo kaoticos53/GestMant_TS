@@ -37,7 +37,9 @@ import {
   type RequestDecision,
 } from "./schema";
 
+import { actorDisplayName } from "./_auth/actor";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
+import { resolveSignedStorageUrls } from "./_storage/urls";
 import {
   actorName,
   attachmentArgs,
@@ -68,7 +70,7 @@ async function assertPending(ctx: QueryCtx, requestId: Id<"partRequests">) {
 
 /** El nombre con el que firma quien abre una petición desde la incidencia. */
 function actorLabel(user: Doc<"users"> | null, fallback: string): string {
-  return user?.name?.trim() || user?.email?.trim() || fallback;
+  return actorDisplayName(user, fallback);
 }
 
 /** El paso, o el aviso de por qué no se puede dar desde donde está. */
@@ -107,19 +109,7 @@ async function resolveAttachments(
   attachments: Doc<"partRequests">["attachments"],
   signUrls: boolean,
 ) {
-  const list = attachments ?? [];
-  if (!signUrls) {
-    return list.map((attachment) => ({
-      ...attachment,
-      url: null as string | null,
-    }));
-  }
-  return await Promise.all(
-    list.map(async (attachment) => ({
-      ...attachment,
-      url: await ctx.storage.getUrl(attachment.storageId),
-    })),
-  );
+  return await resolveSignedStorageUrls(ctx, attachments, signUrls);
 }
 
 export const list = query({
