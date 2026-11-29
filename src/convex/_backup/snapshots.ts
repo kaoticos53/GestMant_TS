@@ -1,12 +1,21 @@
+import { ConvexError } from "convex/values";
 import type { WorkshopBackupPayload } from "../../lib/backup";
+import { sha256Hex } from "../_auth/hash";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import { backupFaults } from "../backupFaults";
 import { walkChunks } from "./restoreHelpers";
 
 const MAX_CLEAR_PASSES = 400;
+const SNAPSHOT_CHUNK_CHARS = 200_000;
 const SNAPSHOT_HEARTBEAT_MS = 5_000;
 const SNAPSHOT_PROGRESS_MS = 1_000;
+const MAX_SNAPSHOT_CHUNKS = 2_000;
+const MAX_SNAPSHOT_CHARS = 64 * 1024 * 1024;
+
+/** La foto está sellada pero no se puede reconstruir con garantías. */
+export class UnusableSnapshotError extends Error {}
 
 export type PendingSnapshot = {
   batch: string;
@@ -183,4 +192,224 @@ export async function applySnapshot(
     });
   }
   return written;
+}
+
+/**
+ * Trocea la foto del taller en documentos por debajo del límite de Convex. La
+ * suite baja el tamaño para probar una foto de varios trozos sin sembrar un
+ * taller enorme; en producción manda la constante.
+ */
+export function snapshotChunks(raw: string): string[] {
+  const size = backupFaults.snapshotChunkChars ?? SNAPSHOT_CHUNK_CHARS;
+  const chunks: string[] = [];
+  for (let i = 0; i < raw.length; i += size) {
+    chunks.push(raw.slice(i, i + size));
+  }
+  return chunks;
+}
+
+/** Nombre de una foto nueva; la reserva de mantenimiento usa el mismo. */
+export function newSnapshotBatch(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Guarda la foto del taller en la base. */
+export async function saveSnapshot(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  tables: WorkshopBackupPayload["tables"],
+  batch: string,
+  leaseToken: string,
+  totalRecords: number,
+  sharedBeat?: () => Promise<void>,
+): Promise<void> {
+  const savedAt = Date.now();
+  const beat = sharedBeat ?? snapshotHeartbeat(ctx, userId, batch, leaseToken);
+  const raw = JSON.stringify({ tables });
+  const chunks = snapshotChunks(raw);
+  const checksum = await sha256Hex(raw);
+  try {
+    for (const [seq, payload] of chunks.entries()) {
+      await ctx.runMutation(internal.workshopBackup.saveSnapshotChunk, {
+        userId,
+        batch,
+        seq,
+        payload,
+        savedAt,
+        totalRecords,
+      });
+      await beat();
+    }
+    const sealed = await ctx.runMutation(internal.workshopBackup.sealSnapshot, {
+      userId,
+      batch,
+      chunkCount: chunks.length,
+      checksum,
+      totalRecords,
+    });
+    if (!sealed) {
+      throw new ConvexError(
+        "La foto del taller no se pudo sellar; no se ha restaurado nada.",
+      );
+    }
+  } catch (error) {
+    try {
+      await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
+        userId,
+        batch,
+      });
+    } catch {
+      // Si tampoco se puede retirar, el fallo original manda.
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reconstruye las tablas de una foto guardada, pero solo si cuadra con la
+ * cabecera: número de trozos esperado, tamaño acotado y suma de verificación.
+ */
+export async function loadSnapshot(
+  ctx: ActionCtx,
+  pending: PendingSnapshot,
+): Promise<WorkshopBackupPayload["tables"]> {
+  if (pending.chunkCount === 0 && pending.checksum === null) {
+    throw new UnusableSnapshotError(
+      "La foto no guarda su cabecera de integridad.",
+    );
+  }
+  if (
+    !Number.isInteger(pending.chunkCount) ||
+    pending.chunkCount < 1 ||
+    pending.chunkCount > MAX_SNAPSHOT_CHUNKS
+  ) {
+    throw new UnusableSnapshotError(
+      "La foto declara un número de trozos fuera de los límites.",
+    );
+  }
+  if (pending.checksum === null) {
+    throw new UnusableSnapshotError(
+      "La foto no guarda su suma de verificación.",
+    );
+  }
+
+  const chunks: string[] = [];
+  let totalChars = 0;
+  for (let seq = 0; seq < pending.chunkCount; seq += 1) {
+    const payload = await ctx.runQuery(
+      internal.workshopBackup.readSnapshotChunk,
+      { batch: pending.batch, seq },
+    );
+    if (payload === null) {
+      throw new UnusableSnapshotError(
+        `Falta el trozo ${seq + 1} de ${pending.chunkCount}.`,
+      );
+    }
+    totalChars += payload.length;
+    if (totalChars > MAX_SNAPSHOT_CHARS) {
+      throw new UnusableSnapshotError(
+        "La foto supera el tamaño máximo que se puede leer.",
+      );
+    }
+    chunks.push(payload);
+  }
+  const raw = chunks.join("");
+  if ((await sha256Hex(raw)) !== pending.checksum) {
+    throw new UnusableSnapshotError(
+      "La foto no coincide con su suma de verificación.",
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UnusableSnapshotError("La foto no contiene un JSON válido.");
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    typeof (parsed as { tables?: unknown }).tables !== "object" ||
+    (parsed as { tables?: unknown }).tables === null
+  ) {
+    throw new UnusableSnapshotError(
+      "La foto no tiene una tabla de datos válida.",
+    );
+  }
+  return (parsed as { tables: WorkshopBackupPayload["tables"] }).tables;
+}
+
+export type SnapshotResolution = {
+  recovered: boolean;
+  action: "kept" | "discarded" | "cleared" | "recovered";
+};
+
+/**
+ * Resuelve una foto pendiente que ya no late.
+ */
+export async function resolvePendingSnapshot(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  pending: PendingSnapshot,
+  leaseToken: string,
+): Promise<SnapshotResolution> {
+  if (!pending.complete) {
+    await ctx.runMutation(internal.workshopBackup.discardSnapshot, {
+      userId,
+      batch: pending.batch,
+      savedBy: pending.savedBy,
+      reason: "La foto quedó sin sellar antes de vaciar el taller.",
+      chunkCount: pending.chunkCount,
+      checksum: pending.checksum ?? undefined,
+    });
+    return { recovered: false, action: "discarded" };
+  }
+  if (pending.applied) {
+    if (pending.undoUntil !== null && pending.undoUntil > Date.now()) {
+      return { recovered: false, action: "kept" };
+    }
+    await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
+      userId,
+      batch: pending.batch,
+    });
+    await ctx.runMutation(internal.workshopBackup.logRecovery, {
+      userId,
+      savedBy: pending.savedBy,
+      totalRecords: pending.appliedRecords,
+      applied: true,
+    });
+    return { recovered: false, action: "cleared" };
+  }
+
+  let tables: WorkshopBackupPayload["tables"];
+  try {
+    tables = await loadSnapshot(ctx, pending);
+  } catch (error) {
+    if (!(error instanceof UnusableSnapshotError)) throw error;
+    await ctx.runMutation(internal.workshopBackup.discardSnapshot, {
+      userId,
+      batch: pending.batch,
+      savedBy: pending.savedBy,
+      reason: error.message,
+      chunkCount: pending.chunkCount,
+      checksum: pending.checksum ?? undefined,
+    });
+    return { recovered: false, action: "discarded" };
+  }
+
+  const restored = await applySnapshot(
+    ctx,
+    userId,
+    tables,
+    pending.batch,
+    leaseToken,
+  );
+  await ctx.runMutation(internal.workshopBackup.logRecovery, {
+    userId,
+    savedBy: pending.savedBy,
+    totalRecords: restored,
+    applied: false,
+  });
+  return { recovered: true, action: "recovered" };
 }

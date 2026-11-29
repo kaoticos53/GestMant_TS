@@ -25,9 +25,14 @@ import {
   type InsertedPairs,
 } from "./_backup/restoreHelpers";
 import {
+  UnusableSnapshotError,
   applySnapshot,
   clearWorkshop,
+  loadSnapshot,
+  newSnapshotBatch,
+  resolvePendingSnapshot,
   restoreProgressReporter,
+  saveSnapshot,
   snapshotHeartbeat,
   snapshotView,
   type PendingSnapshot,
@@ -50,30 +55,14 @@ import { activeMaintenanceLease } from "./workshopMaintenance";
 
 const BATCH_DELETE = 64;
 
-/** Caracteres por trozo de la foto previa: un taller grande no cabe en un doc. */
-const SNAPSHOT_CHUNK_CHARS = 200_000;
-
 /** Sin latido este tiempo, la acción que guardó la foto ya no está viva. */
 const SNAPSHOT_STALE_MS = 30_000;
-
-/**
- * Techo de la lectura de una foto: ni un número de trozos absurdo ni un JSON
- * mayor que la memoria razonable de la acción. Una foto que no quepa no se lee
- * a medias: se declara inservible y se descarta con traza.
- */
-const MAX_SNAPSHOT_CHUNKS = 2_000;
-const MAX_SNAPSHOT_CHARS = 64 * 1024 * 1024;
 
 /** Documentos que retira una pasada de limpieza; el resto espera a la siguiente. */
 const SNAPSHOT_PRUNE_PAGE = 100;
 
 /** Un fallo repetido no debe inundar la campana: se avisa una vez cada 6 h. */
 const RECOVERY_FAILURE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-
-import { sha256Hex } from "./_auth/hash";
-
-/** La foto está sellada pero no se puede reconstruir con garantías. */
-class UnusableSnapshotError extends Error {}
 
 const NO_SESSION_MSG =
   "Debes iniciar sesión con una cuenta activa para gestionar copias de seguridad.";
@@ -980,253 +969,6 @@ async function walkBackup(
   );
 }
 
-/**
- * Trocea la foto del taller en documentos por debajo del límite de Convex. La
- * suite baja el tamaño para probar una foto de varios trozos sin sembrar un
- * taller enorme; en producción manda la constante.
- */
-function snapshotChunks(raw: string): string[] {
-  const size = backupFaults.snapshotChunkChars ?? SNAPSHOT_CHUNK_CHARS;
-  const chunks: string[] = [];
-  for (let i = 0; i < raw.length; i += size) {
-    chunks.push(raw.slice(i, i + size));
-  }
-  return chunks;
-}
-
-/** Nombre de una foto nueva; la reserva de mantenimiento usa el mismo. */
-function newSnapshotBatch(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-/** Guarda la foto del taller en la base. */
-async function saveSnapshot(
-  ctx: ActionCtx,
-  userId: Id<"users">,
-  tables: WorkshopBackupPayload["tables"],
-  batch: string,
-  leaseToken: string,
-  totalRecords: number,
-  sharedBeat?: () => Promise<void>,
-): Promise<void> {
-  const savedAt = Date.now();
-  const beat = sharedBeat ?? snapshotHeartbeat(ctx, userId, batch, leaseToken);
-  const raw = JSON.stringify({ tables });
-  const chunks = snapshotChunks(raw);
-  const checksum = await sha256Hex(raw);
-  try {
-    for (const [seq, payload] of chunks.entries()) {
-      await ctx.runMutation(internal.workshopBackup.saveSnapshotChunk, {
-        userId,
-        batch,
-        seq,
-        payload,
-        savedAt,
-        totalRecords,
-      });
-      await beat();
-    }
-    // Sin este sello la foto no está entera: si la acción muere a mitad de la
-    // escritura, la recuperación la descarta en vez de intentar leerla. Si no
-    // se puede sellar, no se empieza a vaciar sin red.
-    const sealed = await ctx.runMutation(internal.workshopBackup.sealSnapshot, {
-      userId,
-      batch,
-      chunkCount: chunks.length,
-      checksum,
-      totalRecords,
-    });
-    if (!sealed) {
-      throw new ConvexError(
-        "La foto del taller no se pudo sellar; no se ha restaurado nada.",
-      );
-    }
-  } catch (error) {
-    // Una foto a medio escribir no sirve para recuperar y bloquearía la
-    // siguiente restauración: se retira antes de dejar que suba el fallo. El
-    // taller sigue intacto porque todavía no se ha vaciado nada.
-    try {
-      await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
-        userId,
-        batch,
-      });
-    } catch {
-      // Si tampoco se puede retirar, el fallo original manda.
-    }
-    throw error;
-  }
-}
-
-/**
- * Reconstruye las tablas de una foto guardada, pero solo si cuadra con la
- * cabecera: número de trozos esperado, tamaño acotado y suma de verificación.
- * Un fallo esperable se marca como `UnusableSnapshotError` para que la foto se
- * descarte con traza en vez de dejar el taller bloqueado.
- */
-async function loadSnapshot(
-  ctx: ActionCtx,
-  pending: PendingSnapshot,
-): Promise<WorkshopBackupPayload["tables"]> {
-  if (pending.chunkCount === 0 && pending.checksum === null) {
-    throw new UnusableSnapshotError(
-      "La foto no guarda su cabecera de integridad.",
-    );
-  }
-  if (
-    !Number.isInteger(pending.chunkCount) ||
-    pending.chunkCount < 1 ||
-    pending.chunkCount > MAX_SNAPSHOT_CHUNKS
-  ) {
-    throw new UnusableSnapshotError(
-      "La foto declara un número de trozos fuera de los límites.",
-    );
-  }
-  if (pending.checksum === null) {
-    throw new UnusableSnapshotError(
-      "La foto no guarda su suma de verificación.",
-    );
-  }
-
-  const chunks: string[] = [];
-  let totalChars = 0;
-  for (let seq = 0; seq < pending.chunkCount; seq += 1) {
-    const payload = await ctx.runQuery(
-      internal.workshopBackup.readSnapshotChunk,
-      { batch: pending.batch, seq },
-    );
-    if (payload === null) {
-      throw new UnusableSnapshotError(
-        `Falta el trozo ${seq + 1} de ${pending.chunkCount}.`,
-      );
-    }
-    totalChars += payload.length;
-    if (totalChars > MAX_SNAPSHOT_CHARS) {
-      throw new UnusableSnapshotError(
-        "La foto supera el tamaño máximo que se puede leer.",
-      );
-    }
-    chunks.push(payload);
-  }
-  const raw = chunks.join("");
-  if ((await sha256Hex(raw)) !== pending.checksum) {
-    throw new UnusableSnapshotError(
-      "La foto no coincide con su suma de verificación.",
-    );
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new UnusableSnapshotError("La foto no contiene un JSON válido.");
-  }
-  if (
-    parsed === null ||
-    typeof parsed !== "object" ||
-    Array.isArray(parsed) ||
-    typeof (parsed as { tables?: unknown }).tables !== "object" ||
-    (parsed as { tables?: unknown }).tables === null
-  ) {
-    throw new UnusableSnapshotError(
-      "La foto no tiene una tabla de datos válida.",
-    );
-  }
-  return (parsed as { tables: WorkshopBackupPayload["tables"] }).tables;
-}
-
-/**
- * Resuelve una foto pendiente que ya no late: el latido se comprueba antes, en
- * quien llama, y mientras llega la restauración sigue viva y no se toca. Sin
- * latido hay tres estados:
- * - la foto no está sellada: la acción murió escribiéndola y el taller no llegó
- *   a vaciarse; se retira sin tocar nada.
- * - la foto está aplicada (`appliedAt`): la copia ya está entera. Se conserva
- *   mientras dure la ventana de deshacer y, al cerrarse, se retira sin deshacer
- *   una restauración terminada.
- * - la foto está completa pero no aplicada: la copia se cortó a mitad; se
- *   reescribe el estado anterior.
- * En los dos últimos casos queda la traza de quién guardó la foto. Devuelve si
- * hubo que reescribir el estado anterior (`recovered`) y qué hizo con la foto,
- * que es lo que decide si la pasada debe avisar a los administradores.
- */
-type SnapshotResolution = {
-  recovered: boolean;
-  action: "kept" | "discarded" | "cleared" | "recovered";
-};
-
-async function resolvePendingSnapshot(
-  ctx: ActionCtx,
-  userId: Id<"users">,
-  pending: PendingSnapshot,
-  leaseToken: string,
-): Promise<SnapshotResolution> {
-  if (!pending.complete) {
-    await ctx.runMutation(internal.workshopBackup.discardSnapshot, {
-      userId,
-      batch: pending.batch,
-      savedBy: pending.savedBy,
-      reason: "La foto quedó sin sellar antes de vaciar el taller.",
-      chunkCount: pending.chunkCount,
-      checksum: pending.checksum ?? undefined,
-    });
-    return { recovered: false, action: "discarded" };
-  }
-  if (pending.applied) {
-    // La copia está puesta, pero la ventana de deshacer puede seguir abierta:
-    // entonces la foto no se retira, se conserva como red de vuelta atrás.
-    if (pending.undoUntil !== null && pending.undoUntil > Date.now()) {
-      return { recovered: false, action: "kept" };
-    }
-    await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
-      userId,
-      batch: pending.batch,
-    });
-    await ctx.runMutation(internal.workshopBackup.logRecovery, {
-      userId,
-      savedBy: pending.savedBy,
-      totalRecords: pending.appliedRecords,
-      applied: true,
-    });
-    return { recovered: false, action: "cleared" };
-  }
-
-  let tables: WorkshopBackupPayload["tables"];
-  try {
-    tables = await loadSnapshot(ctx, pending);
-  } catch (error) {
-    if (!(error instanceof UnusableSnapshotError)) throw error;
-    await ctx.runMutation(internal.workshopBackup.discardSnapshot, {
-      userId,
-      batch: pending.batch,
-      savedBy: pending.savedBy,
-      reason: error.message,
-      chunkCount: pending.chunkCount,
-      checksum: pending.checksum ?? undefined,
-    });
-    return { recovered: false, action: "discarded" };
-  }
-
-  const restored = await applySnapshot(
-    ctx,
-    userId,
-    tables,
-    pending.batch,
-    leaseToken,
-  );
-  await ctx.runMutation(internal.workshopBackup.logRecovery, {
-    userId,
-    savedBy: pending.savedBy,
-    totalRecords: restored,
-    applied: false,
-  });
-  return { recovered: true, action: "recovered" };
-}
-
-/**
- * Lee del almacén los archivos que citan las filas de la copia. La lista sale
- * de las propias filas —incluidas las imágenes incrustadas en una nota—, no de
- * todo el almacén: una copia no debe llevarse objetos que ya nadie usa.
- */
 /** Exporta una copia completa en JSON de todas las tablas operativas del taller. */
 export const exportBackup = action({
   args: {},
