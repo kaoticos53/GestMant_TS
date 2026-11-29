@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,35 +15,19 @@ import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import {
   AI_TOOL_MODULE_LABELS,
   ALL_AI_TOOL_MODULES,
-  type AiKeySource,
   type AiToolModule,
 } from "@/lib/ai";
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import {
   CheckCircle2,
-  KeyRound,
   Loader2,
   ShieldCheck,
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { AiCredentialsSection } from "./ai/components/AiCredentialsSection";
 import { useAiSettingsForm } from "./ai/hooks/useAiSettingsForm";
-
-const KEY_SOURCE_LABELS: Record<AiKeySource, { label: string; tone: string }> = {
-  guardada: {
-    label: "Guardada en base de datos (cifrada)",
-    tone: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800/60",
-  },
-  entorno: {
-    label: "Variable de entorno DEEPSEEK_API_KEY",
-    tone: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/30 dark:text-sky-300 dark:border-sky-800/60",
-  },
-  ninguna: {
-    label: "Sin clave configurada",
-    tone: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60",
-  },
-};
 
 const ROLE_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "admin", label: "Administrador" },
@@ -87,8 +70,6 @@ export function AiSettingsCard() {
     Array.isArray(liveRoles) && liveRoles.length > 0
       ? liveRoles.map((r) => ({ key: r.key, label: r.label }))
       : ROLE_OPTIONS;
-
-  const sourceMeta = KEY_SOURCE_LABELS[settings.keySource];
 
   const toggleRole = (roleKey: string, checked: boolean) => {
     setFormData((prev) => {
@@ -138,107 +119,13 @@ export function AiSettingsCard() {
       </CardHeader>
 
       <CardContent className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3">
-          <div className="flex items-center gap-2 text-sm">
-            <KeyRound className="size-4 text-muted-foreground" />
-            <span className="font-medium">Estado de la API Key:</span>
-            {settings.keyHint ? (
-              <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs">
-                {settings.keyHint}
-              </code>
-            ) : (
-              <span className="text-muted-foreground">No definida</span>
-            )}
-          </div>
-          <Badge variant="outline" className={sourceMeta.tone}>
-            {sourceMeta.label}
-          </Badge>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="ai-api-key">
-              Nueva API Key de DeepSeek (opcional para mantener la actual)
-            </Label>
-            <Input
-              id="ai-api-key"
-              type="password"
-              autoComplete="off"
-              placeholder={
-                settings.hasKey
-                  ? "Dejar vacío para conservar la clave actual"
-                  : "sk-..."
-              }
-              value={formData.apiKey}
-              onChange={(e) =>
-                setFormData((prev) => ({
-                  ...prev,
-                  apiKey: e.target.value,
-                  clearApiKey: false,
-                }))
-              }
-            />
-            {settings.keySource === "guardada" && (
-              <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                <Checkbox
-                  checked={formData.clearApiKey}
-                  onCheckedChange={(checked) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      clearApiKey: checked === true,
-                      apiKey: checked === true ? "" : prev.apiKey,
-                    }))
-                  }
-                />
-                Eliminar clave guardada en base de datos
-              </label>
-            )}
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="ai-base-url">URL base compatible OpenAI</Label>
-            <Input
-              id="ai-base-url"
-              type="url"
-              value={formData.baseUrl}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, baseUrl: e.target.value }))
-              }
-              placeholder="https://api.deepseek.com/v1"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-vision-model">Modelo de visión / etiquetas</Label>
-            <Input
-              id="ai-vision-model"
-              value={formData.visionModel}
-              onChange={(e) =>
-                setFormData((prev) => ({
-                  ...prev,
-                  visionModel: e.target.value,
-                }))
-              }
-              placeholder="deepseek-flash"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Para leer etiquetas con imagen en DeepSeek usa{" "}
-              <code>deepseek-flash</code>.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-chat-model">Modelo de chat / historial</Label>
-            <Input
-              id="ai-chat-model"
-              value={formData.chatModel}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, chatModel: e.target.value }))
-              }
-              placeholder="deepseek-chat"
-            />
-          </div>
-        </div>
+        <AiCredentialsSection
+          keySource={settings.keySource}
+          keyHint={settings.keyHint}
+          hasKey={settings.hasKey}
+          formData={formData}
+          setFormData={setFormData}
+        />
 
         <div className="space-y-4 rounded-lg border p-4">
           <div className="flex items-center gap-2 text-sm font-medium">
