@@ -29,6 +29,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
+import { actorDisplayName } from "./_auth/actor";
 import { secureMutation } from "./_auth/secureMutation";
 import type { IdentityIssue } from "./permissions";
 import { hasCapability } from "./permissions";
@@ -75,7 +76,7 @@ const NOT_YOURS_MESSAGE =
 
 /** El nombre con el que firma quien sube o escribe un manual. */
 function actorName(user: Doc<"users">): string {
-  return user.name?.trim() || user.email?.trim() || "Usuario del taller";
+  return actorDisplayName(user);
 }
 
 /** Lo que el almacén sabe de un archivo ya subido. */

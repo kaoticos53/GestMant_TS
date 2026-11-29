@@ -16,6 +16,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
+import { actorDisplayName } from "./_auth/actor";
 import { secureMutation } from "./_auth/secureMutation";
 import { requireCoordinator } from "./permissions";
 
@@ -119,7 +120,7 @@ async function readSettings(ctx: QueryCtx | MutationCtx) {
 }
 
 function actorName(user: { name?: string; email?: string }): string {
-  return user.name?.trim() || user.email?.trim() || "Coordinación del taller";
+  return actorDisplayName(user, "Coordinación del taller");
 }
 
 /** Ajustes vigentes; sin fila guardada se devuelven los de por defecto. */

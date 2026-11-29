@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { requireActiveMember } from "./_auth/actor";
+import { actorDisplayName, requireActiveMember } from "./_auth/actor";
 import {
   DEFAULT_WORK_WITHOUT_TRACE_DAYS,
   DEFAULT_WORK_WITHOUT_TRACE_ROLES,
@@ -43,7 +43,7 @@ async function requireAlertManager(ctx: QueryCtx | MutationCtx) {
 }
 
 function actorName(user: { name?: string; email?: string }): string {
-  return user.name?.trim() || user.email?.trim() || "Coordinación del taller";
+  return actorDisplayName(user, "Coordinación del taller");
 }
 
 async function readSettings(ctx: QueryCtx | MutationCtx) {

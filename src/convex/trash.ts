@@ -17,6 +17,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { actorDisplayName } from "./_auth/actor";
 import { secureMutation } from "./_auth/secureMutation";
 import { recordCleanupRun } from "./cleanupLog";
 import { requireCoordinator } from "./permissions";
@@ -54,7 +55,7 @@ const SETTINGS_KEY = "default";
 
 /** El nombre visible de quien firma un ajuste. */
 function actorName(user: { name?: string; email?: string }): string {
-  return user.name?.trim() || user.email?.trim() || "Coordinación del taller";
+  return actorDisplayName(user, "Coordinación del taller");
 }
 
 /** Lo que se sabe de un archivo en el momento de retirarlo. */

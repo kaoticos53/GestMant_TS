@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { requireActiveMember } from "./_auth/actor";
+import { actorDisplayName, requireActiveMember } from "./_auth/actor";
 import { DEFAULT_AUDIT_ALERT_ROLES } from "../lib/audit";
 import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import {
@@ -43,7 +43,7 @@ async function requireAuditManager(ctx: QueryCtx | MutationCtx) {
 }
 
 function actorName(user: { name?: string; email?: string }): string {
-  return user.name?.trim() || user.email?.trim() || "Auditoría del taller";
+  return actorDisplayName(user, "Auditoría del taller");
 }
 
 async function readSettings(ctx: QueryCtx | MutationCtx) {

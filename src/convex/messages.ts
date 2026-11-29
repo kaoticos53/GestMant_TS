@@ -2,6 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
+import { actorDisplayName } from "./_auth/actor";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
 import { memberOrNull } from "./permissions";
 import { richDocToPlainText, richDocToStore } from "../lib/richDoc";
@@ -35,7 +36,7 @@ async function requireActor(ctx: QueryCtx | MutationCtx): Promise<Actor> {
 }
 
 function actorName(user: Actor): string {
-  return user.name?.trim() || user.email?.trim() || "Usuario del taller";
+  return actorDisplayName(user);
 }
 
 /** Todos los mensajes en los que participa el usuario (dos índices). */

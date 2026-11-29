@@ -16,6 +16,7 @@ import {
 } from "../lib/weeklyReport";
 import { DEFAULT_WORK_WITHOUT_TRACE_DAYS } from "../lib/workshop";
 import { internal } from "./_generated/api";
+import { actorDisplayName } from "./_auth/actor";
 import { deliverMailLogged } from "./_mail/deliver";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
@@ -63,7 +64,7 @@ async function requireReportManager(ctx: QueryCtx | MutationCtx) {
 }
 
 function actorName(user: { name?: string; email?: string }): string {
-  return user.name?.trim() || user.email?.trim() || "Coordinación del taller";
+  return actorDisplayName(user, "Coordinación del taller");
 }
 
 async function readSettings(ctx: QueryCtx | MutationCtx) {

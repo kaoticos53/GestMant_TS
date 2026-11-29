@@ -3,6 +3,12 @@ import { isClosedIncident } from "./incidentFlow";
 import { STOCK_MOVEMENT_META, type StockMovementKind } from "./movements";
 import { isRequestInMotion } from "./requestFlow";
 import {
+  readStorageString,
+  safeBrowserStorage,
+  writeStorageString,
+  type StorageAdapter,
+} from "./storage";
+import {
   DEFAULT_WORK_WITHOUT_TRACE_DAYS,
   INCIDENT_PRIORITY_META,
   INCIDENT_STATUS_META,
@@ -902,24 +908,31 @@ const VALID_ANALYTICS_LENSES: ReadonlySet<string> = new Set<AnalyticsLensId>([
   "system",
 ]);
 
-/** Lee la última lente elegida en Panel y gráficos desde localStorage. */
-export function readStoredAnalyticsLens(): AnalyticsLensId | null {
+function defaultAnalyticsStorage(): StorageAdapter | null {
+  const browser = safeBrowserStorage();
+  if (browser) return browser;
   try {
-    const raw = globalThis.localStorage?.getItem(ANALYTICS_LENS_STORAGE_KEY);
-    if (raw && VALID_ANALYTICS_LENSES.has(raw)) {
-      return raw as AnalyticsLensId;
-    }
+    return globalThis.localStorage ?? null;
   } catch {
-    // Sin acceso a almacenamiento en pruebas o modo privado restringido.
+    return null;
+  }
+}
+
+/** Lee la última lente elegida en Panel y gráficos desde almacenamiento local. */
+export function readStoredAnalyticsLens(
+  storage: StorageAdapter | null = defaultAnalyticsStorage(),
+): AnalyticsLensId | null {
+  const raw = readStorageString(storage, ANALYTICS_LENS_STORAGE_KEY);
+  if (raw && VALID_ANALYTICS_LENSES.has(raw)) {
+    return raw as AnalyticsLensId;
   }
   return null;
 }
 
-/** Guarda en localStorage la lente seleccionada en Panel y gráficos. */
-export function writeStoredAnalyticsLens(lens: AnalyticsLensId): void {
-  try {
-    globalThis.localStorage?.setItem(ANALYTICS_LENS_STORAGE_KEY, lens);
-  } catch {
-    // Ignorar errores de cuota o modo privado.
-  }
+/** Guarda en almacenamiento local la lente seleccionada en Panel y gráficos. */
+export function writeStoredAnalyticsLens(
+  lens: AnalyticsLensId,
+  storage: StorageAdapter | null = defaultAnalyticsStorage(),
+): void {
+  writeStorageString(storage, ANALYTICS_LENS_STORAGE_KEY, lens);
 }
