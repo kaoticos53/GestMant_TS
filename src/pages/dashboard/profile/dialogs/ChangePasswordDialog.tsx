@@ -14,8 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useFormSubmit } from "@/hooks/use-form-submit";
 import { validatePassword } from "@/lib/password";
-import { getErrorMessage } from "@/lib/workshop";
 
 export function ChangePasswordDialog({
   onClose,
@@ -28,8 +28,7 @@ export function ChangePasswordDialog({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, submit } = useFormSubmit();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -51,19 +50,13 @@ export function ChangePasswordDialog({
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    try {
+    await submit(async () => {
       await changePassword({ currentPassword, newPassword });
       toast.success("Contraseña actualizada", {
         description: "El resto de tus sesiones abiertas se han cerrado.",
       });
       onClose();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (

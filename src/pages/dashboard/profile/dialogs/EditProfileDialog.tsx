@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { AutocompleteInput } from "@/components/ui/AutocompleteInput";
 import { Label } from "@/components/ui/label";
-import { getErrorMessage } from "@/lib/workshop";
+import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { EditProfileDialogProps } from "../types";
 
 /** Edita el perfil de la persona que tiene la sesión (nunca el rol). */
@@ -30,8 +30,7 @@ export function EditProfileDialog({
   const [position, setPosition] = useState(user.position ?? "");
   const [location, setLocation] = useState(user.location ?? "");
   const [phone, setPhone] = useState(user.phone ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, submit } = useFormSubmit();
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -39,9 +38,7 @@ export function EditProfileDialog({
       setError("Indica tu nombre y apellidos.");
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    await submit(async () => {
       await updateProfile({
         name: name.trim(),
         // Cadena vacía = limpiar el dato de la ficha.
@@ -60,11 +57,7 @@ export function EditProfileDialog({
 
       toast.success("Perfil actualizado");
       onClose();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (
