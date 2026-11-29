@@ -10,6 +10,8 @@ import {
   effectiveUserRoles,
   userMatchesAnyRole,
 } from "../../lib/roles";
+import { richDocToPlainText } from "../../lib/richDoc";
+import { formatDate } from "../../lib/workshop";
 import { INCIDENT_STATUSES, ROLES } from "../schema";
 
 export type Actor = Doc<"users">;
@@ -149,4 +151,50 @@ export function assertIncidentNotModified(
       "CONFLICT: La incidencia ha sido modificada por otro usuario mientras la editabas. Por favor, revisa los cambios antes de continuar.",
     );
   }
+}
+
+/** Crea la ficha de mantenimiento histórica al cerrar una incidencia sobre un equipo. */
+export async function createHistorySheet(
+  ctx: MutationCtx,
+  args: {
+    incident: Doc<"incidents">;
+    equipmentId: Id<"equipment">;
+    status: (typeof INCIDENT_STATUSES)["RESOLVED" | "UNRESOLVED"];
+    notes?: string;
+    technician: string;
+    closedAt: number;
+  },
+): Promise<Id<"maintenanceRecords">> {
+  const { incident } = args;
+  const linkedRequest = await ctx.db
+    .query("partRequests")
+    .withIndex("by_incident", (q) => q.eq("incidentId", incident._id))
+    .filter((q) => q.eq(q.field("deletedAt"), undefined))
+    .first();
+
+  const reported = formatDate(incident.reportedAt);
+  const closed = formatDate(args.closedAt);
+  const lines = [
+    `Incidencia ${incident.reference}: notificada por ${incident.reporterName}${incident.reporterRole ? ` (${incident.reporterRole})` : ""} el ${reported}${incident.location ? ` en ${incident.location}` : ""}.`,
+    `Equipo: ${incident.equipmentKind} ${incident.model}${incident.serialNumber ? ` · S/N ${incident.serialNumber}` : ""}.`,
+    `Avería descrita: ${richDocToPlainText(incident.description)}`,
+    args.notes ? `Notas del técnico: ${args.notes}` : "",
+    incident.externalRepair
+      ? `Reparación externa: ${incident.externalRepair.companyName}${incident.externalRepair.repairNotes ? ` · ${incident.externalRepair.repairNotes}` : ""}${incident.externalRepair.cost !== undefined ? ` · Coste: ${incident.externalRepair.cost} €` : ""}.`
+      : "",
+    `Cierre: ${args.status === INCIDENT_STATUSES.RESOLVED ? "resuelta" : "sin resolución"} por ${args.technician} el ${closed}.`,
+    linkedRequest ? `Material: petición ${linkedRequest.reference}.` : "",
+  ].filter(Boolean);
+
+  return await ctx.db.insert("maintenanceRecords", {
+    equipmentId: args.equipmentId,
+    kind: "repair",
+    title: `Incidencia ${incident.reference}`,
+    description: lines.join("\n"),
+    performedAt: args.closedAt,
+    technician: args.technician,
+    ...(linkedRequest ? { requestId: linkedRequest._id } : {}),
+    createdAt: args.closedAt,
+    updatedAt: args.closedAt,
+  });
 }

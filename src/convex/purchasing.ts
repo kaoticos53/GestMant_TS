@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { mutation } from "./_generated/server";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
 import { notifyUsers } from "./notify";
 import { freeReference } from "./references";
@@ -22,7 +22,12 @@ import { canBuyForRequest } from "../lib/requestFlow";
 import { PURCHASE_ORDER_STATUSES, PURCHASE_REQUEST_STATUSES } from "./schema";
 
 import { resolveCatalogId } from "./_catalogs/resolve";
-import { actorName, applyReception, missingLines } from "./_purchasing/helpers";
+import {
+  actorName,
+  apartarLineas,
+  applyReception,
+  missingLines,
+} from "./_purchasing/helpers";
 
 /* ------------------------------------------------------------------ */
 /* Re-exportaciones de sub-módulos CQS (queries y subida)             */
@@ -36,74 +41,6 @@ export {
   byRequest,
   generateUploadUrl,
 } from "./_purchasing/queries";
-
-/**
- * Aparta las líneas que faltan de una petición de repuesto como peticiones de
- * compra. Lo comparten la acción de una en una y la de varias a la vez, para que
- * no puedan contar cosas distintas.
- *
- * Lo que ya está en camino no se aparta otra vez: cuántas van se cuenta aparte,
- * para poder decir «de estas dos ya se estaba ocupando alguien».
- */
-async function apartarLineas(
-  ctx: MutationCtx,
-  request: Doc<"partRequests">,
-  userId: Id<"users">,
-  options: {
-    sparePartIds?: Id<"spareParts">[];
-    supplier?: string;
-    notes?: string;
-  },
-): Promise<{ created: string[]; repeated: number }> {
-  const missing = await missingLines(ctx, request, options.sparePartIds);
-  const supplier = options.supplier?.trim() || "";
-
-  const previous = await ctx.db
-    .query("purchaseRequests")
-    .withIndex("by_request", (q) => q.eq("requestId", request._id))
-    .collect();
-
-  const created: string[] = [];
-  let repeated = 0;
-  const now = Date.now();
-  const requestedBy = await actorName(ctx, userId);
-  for (const line of missing) {
-    const already = previous.find(
-      (row) =>
-        row.sparePartId === line.sparePartId &&
-        isPurchaseRequestAwaitingDelivery(row),
-    );
-    if (already) {
-      repeated += 1;
-      continue;
-    }
-    const reference = await freeReference(ctx, "purchaseRequest");
-    const effectiveSupplier = supplier || line.supplier;
-    const supplierId = await resolveCatalogId(ctx, "supplier", effectiveSupplier);
-    await ctx.db.insert("purchaseRequests", {
-      reference,
-      requestId: request._id,
-      requestReference: request.reference,
-      requestDate: request.createdAt,
-      requesterName: request.requesterName,
-      sparePartId: line.sparePartId,
-      code: line.code,
-      name: line.name,
-      unit: line.unit,
-      quantity: line.quantity,
-      supplier: effectiveSupplier,
-      ...(supplierId ? { supplierId } : {}),
-      status: PURCHASE_REQUEST_STATUSES.PENDING,
-      reason: line.reason,
-      ...(options.notes?.trim() ? { notes: options.notes.trim() } : {}),
-      requestedAt: now,
-      requestedBy,
-      createdAt: now,
-    });
-    created.push(reference);
-  }
-  return { created, repeated };
-}
 
 /**
  * Genera las peticiones de compra de una petición de repuesto: una por cada

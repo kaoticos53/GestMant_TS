@@ -15,7 +15,13 @@ import {
 } from "../../lib/purchaseFlow";
 import { nextRequestStatus } from "../../lib/requestFlow";
 import { recordStockMovement } from "../_inventory/movements";
-import { PURCHASE_ORDER_STATUSES, type DeliveryNote } from "../schema";
+import { resolveCatalogId } from "../_catalogs/resolve";
+import { freeReference } from "../references";
+import {
+  PURCHASE_ORDER_STATUSES,
+  PURCHASE_REQUEST_STATUSES,
+  type DeliveryNote,
+} from "../schema";
 
 /** Toda la gestión de compras requiere sesión iniciada. */
 export async function requireUser(ctx: QueryCtx): Promise<Id<"users">> {
@@ -360,4 +366,69 @@ export async function missingLines(
     });
   }
   return missing;
+}
+
+/**
+ * Aparta las líneas que faltan de una petición de repuesto como peticiones de
+ * compra. Lo comparten la acción de una en una y la de varias a la vez, para que
+ * no puedan contar cosas distintas.
+ */
+export async function apartarLineas(
+  ctx: MutationCtx,
+  request: Doc<"partRequests">,
+  userId: Id<"users">,
+  options: {
+    sparePartIds?: Id<"spareParts">[];
+    supplier?: string;
+    notes?: string;
+  },
+): Promise<{ created: string[]; repeated: number }> {
+  const missing = await missingLines(ctx, request, options.sparePartIds);
+  const supplier = options.supplier?.trim() || "";
+
+  const previous = await ctx.db
+    .query("purchaseRequests")
+    .withIndex("by_request", (q) => q.eq("requestId", request._id))
+    .collect();
+
+  const created: string[] = [];
+  let repeated = 0;
+  const now = Date.now();
+  const requestedBy = await actorName(ctx, userId);
+  for (const line of missing) {
+    const already = previous.find(
+      (row) =>
+        row.sparePartId === line.sparePartId &&
+        isPurchaseRequestAwaitingDelivery(row),
+    );
+    if (already) {
+      repeated += 1;
+      continue;
+    }
+    const reference = await freeReference(ctx, "purchaseRequest");
+    const effectiveSupplier = supplier || line.supplier;
+    const supplierId = await resolveCatalogId(ctx, "supplier", effectiveSupplier);
+    await ctx.db.insert("purchaseRequests", {
+      reference,
+      requestId: request._id,
+      requestReference: request.reference,
+      requestDate: request.createdAt,
+      requesterName: request.requesterName,
+      sparePartId: line.sparePartId,
+      code: line.code,
+      name: line.name,
+      unit: line.unit,
+      quantity: line.quantity,
+      supplier: effectiveSupplier,
+      ...(supplierId ? { supplierId } : {}),
+      status: PURCHASE_REQUEST_STATUSES.PENDING,
+      reason: line.reason,
+      ...(options.notes?.trim() ? { notes: options.notes.trim() } : {}),
+      requestedAt: now,
+      requestedBy,
+      createdAt: now,
+    });
+    created.push(reference);
+  }
+  return { created, repeated };
 }

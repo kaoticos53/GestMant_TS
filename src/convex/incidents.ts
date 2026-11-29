@@ -1,12 +1,11 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { paginationOptsValidator } from "convex/server";
 import {
   action,
   internalMutation,
   mutation,
   query,
-  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -36,7 +35,6 @@ import { normalizePublicCode } from "../lib/publicCode";
 import { richDocToPlainText, richDocToStore } from "../lib/richDoc";
 import {
   INCIDENT_PRIORITY_META,
-  formatDate,
   normalizeIncidentReference,
 } from "../lib/workshop";
 import {
@@ -50,6 +48,7 @@ import {
 import {
   actorName,
   assertIncidentNotModified,
+  createHistorySheet,
   getIncident,
   historyEntry,
   incidentWorkerPolicy,
@@ -1260,64 +1259,6 @@ export const updateEquipment = mutation({
 /* La máquina del ciclo de vida («¿desde aquí se puede dar este paso?») vive en
  * `lib/incidentFlow`, compartida con los botones de la ficha. Aquí solo queda el
  * aviso, que es cosa de quien lo intenta. */
-
-async function createHistorySheet(
-  ctx: MutationCtx,
-  args: {
-    incident: Doc<"incidents">;
-    equipmentId: Id<"equipment">;
-    /** Las dos únicas salidas de una incidencia: las de su tabla de estados. */
-    status: (typeof INCIDENT_STATUSES)["RESOLVED" | "UNRESOLVED"];
-    notes?: string;
-    technician: string;
-    closedAt: number;
-  },
-): Promise<Id<"maintenanceRecords">> {
-  const { incident } = args;
-  // Lo retirado no se cita: una petición que está en la papelera es la que se
-  // pidió por error o se duplicó, así que el historial del equipo no la cuenta
-  // como el material que se puso.
-  const linkedRequest = await ctx.db
-    .query("partRequests")
-    .withIndex("by_incident", (q) => q.eq("incidentId", incident._id))
-    .filter((q) => q.eq(q.field("deletedAt"), undefined))
-    .first();
-
-  const reported = formatDate(incident.reportedAt);
-  const closed = formatDate(args.closedAt);
-  const lines = [
-    `Incidencia ${incident.reference}: notificada por ${incident.reporterName}${incident.reporterRole ? ` (${incident.reporterRole})` : ""
-    } el ${reported}${incident.location ? ` en ${incident.location}` : ""}.`,
-    `Equipo: ${incident.equipmentKind} ${incident.model}${incident.serialNumber ? ` · S/N ${incident.serialNumber}` : ""
-    }.`,
-    `Avería descrita: ${richDocToPlainText(incident.description)}`,
-    args.notes ? `Notas del técnico: ${args.notes}` : "",
-    incident.externalRepair
-      ? `Reparación externa: ${incident.externalRepair.companyName}${incident.externalRepair.repairNotes
-        ? ` · ${incident.externalRepair.repairNotes}`
-        : ""
-      }${incident.externalRepair.cost !== undefined
-        ? ` · Coste: ${incident.externalRepair.cost} €`
-        : ""
-      }.`
-      : "",
-    `Cierre: ${args.status === INCIDENT_STATUSES.RESOLVED ? "resuelta" : "sin resolución"
-    } por ${args.technician} el ${closed}.`,
-    linkedRequest ? `Material: petición ${linkedRequest.reference}.` : "",
-  ].filter(Boolean);
-
-  return await ctx.db.insert("maintenanceRecords", {
-    equipmentId: args.equipmentId,
-    kind: "repair",
-    title: `Incidencia ${incident.reference}`,
-    description: lines.join("\n"),
-    performedAt: args.closedAt,
-    technician: args.technician,
-    ...(linkedRequest ? { requestId: linkedRequest._id } : {}),
-    createdAt: args.closedAt,
-    updatedAt: args.closedAt,
-  });
-}
 
 /** El paso, o el aviso de por qué no se puede dar desde donde está. */
 function requireIncidentStep<A extends IncidentAction>(
