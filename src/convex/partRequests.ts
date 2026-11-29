@@ -43,7 +43,9 @@ import { resolveSignedStorageUrls } from "./_storage/urls";
 import {
   actorName,
   attachmentArgs,
+  buildDeliveryQuantityMap,
   buildPart,
+  buildRemainingDeliveryMap,
   decisionReason,
   partPayloadArgs,
   reasonOneLine,
@@ -67,11 +69,6 @@ async function assertPending(ctx: QueryCtx, requestId: Id<"partRequests">) {
 /* La máquina de la petición («¿desde aquí se puede dar este paso?») vive en
  * `lib/requestFlow`, compartida con los botones de la ficha y con la recepción
  * de compras. Aquí solo quedan los avisos, que son de quien lo intenta. */
-
-/** El nombre con el que firma quien abre una petición desde la incidencia. */
-function actorLabel(user: Doc<"users"> | null, fallback: string): string {
-  return actorDisplayName(user, fallback);
-}
 
 /** El paso, o el aviso de por qué no se puede dar desde donde está. */
 function requireRequestStep(
@@ -448,7 +445,7 @@ export const create = mutation({
           // que es quien habla con la máquina de la incidencia.
           await holdIncidentForParts(ctx, incident, {
             reference,
-            by: actorLabel(requester, requesterName),
+            by: actorDisplayName(requester, requesterName),
           });
           const interested = [
             incident.assigneeId,
@@ -1198,32 +1195,13 @@ export const revertApproval = mutation({
 
       // Entrega parcial opcional antes de revertir lo que falta.
       if (args.deliverLines && args.deliverLines.length > 0) {
-        const entregas = new Map<Id<"spareParts">, number>();
-        for (const entry of args.deliverLines) {
-          const line = request.lines.find(
-            (candidate) => candidate.sparePartId === entry.sparePartId,
-          );
-          if (!line) {
-            throw new ConvexError(
-              "Uno de los repuestos indicados para entrega parcial no forma parte de esta petición.",
-            );
-          }
-          const quantity = Math.floor(entry.quantity);
-          if (!Number.isFinite(entry.quantity) || quantity < 0) {
-            throw new ConvexError(
-              `Cantidad de entrega parcial no válida para ${line.code}.`,
-            );
-          }
-          if (quantity === 0) continue;
-          const remaining = lineRemaining(line, request.status);
-          const already = entregas.get(line.sparePartId) ?? 0;
-          if (quantity + already > remaining) {
-            throw new ConvexError(
-              `De ${line.code} (${line.name}) quedan ${remaining} por entregar y se indican ${quantity + already}.`,
-            );
-          }
-          entregas.set(line.sparePartId, already + quantity);
-        }
+        const entregas = buildDeliveryQuantityMap(request, args.deliverLines, {
+          minQuantity: 0,
+          missingLineMessage:
+            "Uno de los repuestos indicados para entrega parcial no forma parte de esta petición.",
+          invalidQuantityMessage: (line) =>
+            `Cantidad de entrega parcial no válida para ${line.code}.`,
+        });
         if (entregas.size > 0) {
           await deliverMaterial(ctx, request, entregas, name, args.note);
         }
@@ -1614,14 +1592,7 @@ export const markIssued = mutation({
         (status) =>
           `Solo se pueden entregar peticiones aprobadas (la ${request.reference} está en estado ${status}).`,
       );
-      const entregas = new Map(
-        request.lines
-          .map(
-            (line) =>
-              [line.sparePartId, lineRemaining(line, request.status)] as const,
-          )
-          .filter(([, quantity]) => quantity > 0),
-      );
+      const entregas = buildRemainingDeliveryMap(request);
       await deliverMaterial(
         ctx,
         request,
@@ -1686,36 +1657,14 @@ export const issueLines = mutation({
         );
       }
 
-      const entregas = new Map<Id<"spareParts">, number>();
-      for (const entry of args.lines) {
-        const line = request.lines.find(
-          (candidate) => candidate.sparePartId === entry.sparePartId,
-        );
-        if (!line) {
-          throw new ConvexError(
-            "Uno de los repuestos indicados no forma parte de esta petición: actualiza la ficha y vuelve a intentarlo.",
-          );
-        }
-        const quantity = Math.floor(entry.quantity);
-        if (!Number.isFinite(entry.quantity) || quantity < 1) {
-          throw new ConvexError(
-            `Indica cuántas unidades de ${line.code} (${line.name}) se entregan: una o más.`,
-          );
-        }
-        const remaining = lineRemaining(line, request.status);
-        if (remaining === 0) {
-          throw new ConvexError(
-            `De ${line.code} (${line.name}) ya está entregado todo: no queda nada por sacar.`,
-          );
-        }
-        const already = entregas.get(line.sparePartId) ?? 0;
-        if (quantity + already > remaining) {
-          throw new ConvexError(
-            `De ${line.code} (${line.name}) quedan ${remaining} por entregar y se indican ${quantity + already}.`,
-          );
-        }
-        entregas.set(line.sparePartId, already + quantity);
-      }
+      const entregas = buildDeliveryQuantityMap(request, args.lines, {
+        minQuantity: 1,
+        missingLineMessage:
+          "Uno de los repuestos indicados no forma parte de esta petición: actualiza la ficha y vuelve a intentarlo.",
+        invalidQuantityMessage: (line) =>
+          `Indica cuántas unidades de ${line.code} (${line.name}) se entregan: una o más.`,
+        rejectZeroRemaining: true,
+      });
 
       await deliverMaterial(
         ctx,
