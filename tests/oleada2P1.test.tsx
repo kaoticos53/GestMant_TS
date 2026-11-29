@@ -55,7 +55,7 @@ import { PartMovementsSection } from "@/pages/dashboard/inventory/components/Par
 import { filterInventoryParts } from "@/pages/dashboard/inventory/helpers";
 import { ManualDetailSheet } from "@/pages/dashboard/ManualDetailSheet";
 import { ManualFormDialog } from "@/pages/dashboard/ManualFormDialog";
-import { SECTIONS } from "@/pages/dashboard/purchasing/components/PurchasingSectionTabs";
+import { SECTIONS } from "@/pages/dashboard/purchasing/constants";
 import { buildZeroQuantities } from "@/pages/dashboard/purchasing/dialogs/receive/helpers";
 import { ReceiveLinesInputs } from "@/pages/dashboard/purchasing/dialogs/receive/components/ReceiveLinesInputs";
 import { RequestsHeaderBar } from "@/pages/dashboard/requests/components/RequestsHeaderBar";

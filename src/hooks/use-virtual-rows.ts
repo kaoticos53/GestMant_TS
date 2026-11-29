@@ -66,6 +66,7 @@ export function useVirtualRows({
 }): VirtualRows {
   const active = scrollElement !== null && count > VIRTUALIZE_FROM;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual devuelve callbacks no memoizables de forma segura.
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scrollElement,
