@@ -49,10 +49,10 @@ export function EditProfileDialog({
 
       // Registro transparente en catálogos
       if (position.trim()) {
-        void ensureCatalogItem({ kind: "position", name: position.trim() }).catch(() => {});
+        void ensureCatalogItem({ kind: "position", name: position.trim() }).catch(() => { });
       }
       if (location.trim()) {
-        void ensureCatalogItem({ kind: "equipmentLocation", name: location.trim() }).catch(() => {});
+        void ensureCatalogItem({ kind: "equipmentLocation", name: location.trim() }).catch(() => { });
       }
 
       toast.success("Perfil actualizado");

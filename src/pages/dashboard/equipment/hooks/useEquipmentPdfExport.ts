@@ -43,7 +43,7 @@ export function useEquipmentPdfExport({
             technician: record.technician,
             requestReference: record.requestId
               ? requests.find((request) => request._id === record.requestId)
-                  ?.reference
+                ?.reference
               : undefined,
           })),
         }),
