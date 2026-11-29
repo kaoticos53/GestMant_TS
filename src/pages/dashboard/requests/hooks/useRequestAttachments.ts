@@ -8,6 +8,7 @@ import {
   exceedsFileLimit,
   uploadToStorage,
 } from "@/lib/upload";
+import { getErrorMessage } from "@/lib/workshop";
 
 export interface PendingRequestFile {
   id: string;
@@ -67,8 +68,7 @@ export function useRequestAttachments({
           ),
         );
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "No se pudo subir el archivo.";
+        const message = getErrorMessage(err);
         setFiles((current) =>
           current.map((item) =>
             item.id === entry.id

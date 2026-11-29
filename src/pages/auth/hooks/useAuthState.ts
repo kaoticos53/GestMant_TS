@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
+import { getErrorMessage } from "@/lib/workshop";
 import { resolveRedirectAfterAuth } from "../helpers";
 import type { AuthMethod, PasswordFlow, OtpStep } from "../types";
 
@@ -99,11 +100,7 @@ export function useAuthState({
       setIsLoading(false);
     } catch (err) {
       console.error("Email sign-in error:", err);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "No se ha podido enviar el código de verificación. Inténtalo de nuevo.",
-      );
+      setError(getErrorMessage(err));
       setIsLoading(false);
     }
   };

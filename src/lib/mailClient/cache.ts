@@ -4,8 +4,10 @@
  * entran en este presupuesto.
  */
 
+import { DAY_MS } from "../constants";
+
 export const MIB = 1024 * 1024;
-export const DAY_MS = 24 * 60 * 60 * 1000;
+export { DAY_MS };
 
 export const DEFAULT_CACHE_LIMIT_BYTES = 512 * MIB;
 export const MIN_CACHE_LIMIT_BYTES = 128 * MIB;

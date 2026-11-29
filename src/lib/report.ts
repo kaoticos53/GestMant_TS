@@ -31,6 +31,7 @@ import {
   type AuditRange,
 } from "./audit";
 import { startOfDay } from "./browse";
+import { DAY_MS } from "./constants";
 import { heading, table } from "./markdown";
 import {
   escapeMarkdown,
@@ -648,8 +649,6 @@ export const REPORT_MIME = "text/markdown;charset=utf-8";
 /* ------------------------------------------------------------------ */
 /* Lote de informes de un periodo                                      */
 /* ------------------------------------------------------------------ */
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Un tramo de fechas ya resuelto: `null` en un extremo = sin tope. */
 export type ReportRange = AuditRange;

@@ -20,6 +20,11 @@
  */
 
 import { normalizeText } from "./browse";
+import {
+  readStorageString,
+  writeStorageString,
+  type StorageAdapter,
+} from "./storage";
 
 /** Los dos sentidos: de menor a mayor y de mayor a menor. */
 export type SortDirection = "asc" | "desc";
@@ -98,10 +103,7 @@ export function compareSortValues(a: SortValue, b: SortValue): number {
 export const TABLE_SORT_STORAGE_PREFIX = "pulso:table-sort";
 
 /** Tipo mínimo de almacenamiento: sirve `localStorage` y un doble en los tests. */
-export interface SortStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export type SortStorage = StorageAdapter;
 
 /**
  * La clave con la que se recuerda el orden de una tabla para una persona:
@@ -130,7 +132,7 @@ export function readTableSort<Column extends string>(
   storage: SortStorage | null,
   { key, columns }: { key: string; columns: readonly Column[] },
 ): TableSort<Column> | null {
-  const raw = storage?.getItem(key);
+  const raw = readStorageString(storage, key);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -158,7 +160,7 @@ export function writeTableSort<Column extends string>(
   key: string,
   sort: TableSort<Column> | null,
 ): void {
-  storage?.setItem(key, sort === null ? "" : JSON.stringify(sort));
+  writeStorageString(storage, key, sort === null ? "" : JSON.stringify(sort));
 }
 
 /* ------------------------------------------------------------------ */

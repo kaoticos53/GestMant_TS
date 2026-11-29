@@ -11,6 +11,7 @@
 
 import type { Id } from "../convex/_generated/dataModel";
 import { startOfDay } from "./browse";
+import { DAY_MS } from "./constants";
 import type { CsvCell } from "./export";
 import type { RoleKey } from "./roles";
 import {
@@ -19,8 +20,6 @@ import {
   type DocumentTrailAction,
   type IncidentStatus,
 } from "./workshop";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface AuditFilters {
   /** Persona que hizo el movimiento (`null` = todas). */

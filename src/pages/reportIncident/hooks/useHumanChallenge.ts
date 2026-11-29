@@ -7,6 +7,7 @@ import {
 } from "@/lib/humanChallenge";
 import { useAction, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getErrorMessage } from "@/lib/workshop";
 
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -144,11 +145,7 @@ export function useHumanChallenge(isAuthenticated: boolean) {
       })
       .catch((err) => {
         if (!cancelled) {
-          setWidgetError(
-            err instanceof Error
-              ? err.message
-              : "No se pudo cargar la verificación de seguridad.",
-          );
+          setWidgetError(getErrorMessage(err));
         }
       });
 

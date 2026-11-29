@@ -1,3 +1,4 @@
+import { DAY_MS } from "./constants";
 import { isClosedIncident } from "./incidentFlow";
 import { STOCK_MOVEMENT_META, type StockMovementKind } from "./movements";
 import { isRequestInMotion } from "./requestFlow";
@@ -14,7 +15,6 @@ import {
   type RequestStatus,
 } from "./workshop";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 export type AnalyticsPeriodDays = 7 | 30 | 90;

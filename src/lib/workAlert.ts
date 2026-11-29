@@ -10,14 +10,17 @@
  * sin navegador.
  */
 
+import {
+  readStorageString,
+  writeStorageString,
+  type StorageAdapter,
+} from "./storage";
+
 /** Dónde se recuerda lo cerrado (mismo prefijo que el resto de la interfaz). */
 export const WORK_ALERT_STORAGE_KEY = "pulso:work-alert-dismissed";
 
 /** Tipo mínimo de almacenamiento: sirve `localStorage` y un doble en los tests. */
-export interface AlertStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export type AlertStorage = StorageAdapter;
 
 /** Lo que alguien dio por visto: el margen vigente y las incidencias avisadas. */
 export interface WorkAlertDismissal {
@@ -48,7 +51,7 @@ export function dismissalOf(
 export function readDismissal(
   storage: AlertStorage | null,
 ): WorkAlertDismissal | null {
-  const raw = storage?.getItem(WORK_ALERT_STORAGE_KEY);
+  const raw = readStorageString(storage, WORK_ALERT_STORAGE_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -77,7 +80,8 @@ export function writeDismissal(
   storage: AlertStorage | null,
   dismissal: WorkAlertDismissal | null,
 ): void {
-  storage?.setItem(
+  writeStorageString(
+    storage,
     WORK_ALERT_STORAGE_KEY,
     dismissal === null ? "" : JSON.stringify(dismissal),
   );
