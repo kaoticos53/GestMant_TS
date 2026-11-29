@@ -305,7 +305,7 @@ export const PURCHASE_HISTORY_HEADERS = [
  * listo para copiar al portapapeles y pegar de forma nativa en celdas de Excel.
  */
 export function historyRowsToTsv(
-  rows: PurchaseHistoryRow[],
+  rows: readonly PurchaseHistoryRow[],
   includeHeaders: boolean = true,
 ): string {
   const lines: string[] = [];
@@ -340,7 +340,7 @@ export function historyRowsToTsv(
  * Genera el contenido CSV con delimitador punto y coma y BOM UTF-8
  * para máxima compatibilidad al abrir en Excel en español / Europa.
  */
-export function historyRowsToCsv(rows: PurchaseHistoryRow[]): string {
+export function historyRowsToCsv(rows: readonly PurchaseHistoryRow[]): string {
   const lines = [
     PURCHASE_HISTORY_HEADERS.map(escapeCsvCell).join(";"),
     ...rows.map((row) =>
@@ -599,8 +599,8 @@ export function filterPurchaseHistoryRows(
  * listo para pegar en Excel, conservando la cuadrícula relativa seleccionada.
  */
 export function selectedCellsToTsv(
-  rows: PurchaseHistoryRow[],
-  selectedCellKeys: Set<string>,
+  rows: readonly PurchaseHistoryRow[],
+  selectedCellKeys: ReadonlySet<string>,
 ): string {
   if (selectedCellKeys.size === 0) return "";
 

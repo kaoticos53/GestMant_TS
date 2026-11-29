@@ -1,5 +1,5 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import { actorDisplayName } from "../_auth/actor";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
@@ -89,20 +89,9 @@ export const partPayloadArgs = {
   purchaseUrl: v.optional(v.string()),
 };
 
-export type PartPayload = {
-  code: string;
-  name: string;
-  description?: string;
-  category: string;
-  unit: string;
-  stock: number;
-  minStock: number;
-  location?: string;
-  supplier?: string;
-  partNumber?: string;
-  unitPrice?: number;
-  purchaseUrl?: string;
-};
+export type PartPayload = Infer<
+  ReturnType<typeof v.object<typeof partPayloadArgs>>
+>;
 
 /** Construye el documento de repuesto a partir de los datos del formulario. */
 export function buildPart(payload: PartPayload) {

@@ -33,15 +33,12 @@ export function useHistoryExport(
       let mensaje = "";
 
       if (selectedCells.size > 0) {
-        tsv = selectedCellsToTsv(
-          rows as PurchaseHistoryRow[],
-          selectedCells as Set<string>,
-        );
+        tsv = selectedCellsToTsv(rows, selectedCells);
         const count = selectedCells.size;
         const plural = count === 1 ? "" : "s";
         mensaje = `${count} celda${plural} señalada${plural} copiada${plural} al portapapeles`;
       } else {
-        tsv = historyRowsToTsv(rows as PurchaseHistoryRow[]);
+        tsv = historyRowsToTsv(rows);
         const count = rows.length;
         const plural = count === 1 ? "" : "s";
         mensaje = `Toda la tabla visible (${count} fila${plural}) copiada al portapapeles`;
@@ -69,7 +66,7 @@ export function useHistoryExport(
         return;
       }
 
-      const csv = historyRowsToCsv(rows as PurchaseHistoryRow[]);
+      const csv = historyRowsToCsv(rows);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
