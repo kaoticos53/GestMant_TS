@@ -1,35 +1,26 @@
-import type { ReactNode } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 
-export interface DetailTitleButtonProps {
-  onClick: () => void;
-  children: ReactNode;
-  className?: string;
-  title?: string;
-  "aria-label"?: string;
-}
+export type DetailTitleButtonProps = ComponentPropsWithoutRef<"button">;
 
 /**
  * Botón accesible con estética de título clicable para abrir el panel lateral
  * de detalle de una ficha desde tablas y tarjetas.
  */
 export function DetailTitleButton({
-  onClick,
-  children,
+  type = "button",
   className,
-  title,
-  "aria-label": ariaLabel,
+  children,
+  ...props
 }: DetailTitleButtonProps) {
   return (
     <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-label={ariaLabel}
+      type={type}
       className={cn(
         "block max-w-full cursor-pointer truncate rounded-xs text-left font-medium transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
+      {...props}
     >
       {children}
     </button>
