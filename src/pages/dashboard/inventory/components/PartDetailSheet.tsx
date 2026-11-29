@@ -262,13 +262,13 @@ export function PartDetailSheet({
                         }}
                         className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs shadow-xs"
                       >
-                        <option value="active">Activo</option>
-                        <option value="low_availability">
-                          Baja disponibilidad
-                        </option>
-                        <option value="discontinued">
-                          Descatalogado / Sin suministro
-                        </option>
+                        {Object.entries(PART_LIFECYCLE_META).map(
+                          ([key, meta]) => (
+                            <option key={key} value={key}>
+                              {meta.label}
+                            </option>
+                          ),
+                        )}
                       </select>
                     </label>
 

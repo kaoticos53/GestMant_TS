@@ -276,7 +276,7 @@ export function ShareMailDialog({
                   </span>
                 </label>
               )}
-              {!effectiveAsIncident && effectiveType === "manual" && (
+              {!effectiveAsIncident && !allowsOriginal(effectiveType) && (
                 <p className="text-xs text-muted-foreground">
                   Los manuales solo admiten el resumen del correo.
                 </p>

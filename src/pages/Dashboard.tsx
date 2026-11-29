@@ -12,6 +12,7 @@ import {
   subscribeAiOpenReference,
   subscribeAiShowTables,
 } from "@/lib/aiBridge";
+import { parseReference } from "@/lib/references";
 import { type QuickAction } from "./dashboard/GlobalSearch";
 import { buildSearchGroupsFromResponse } from "./dashboard/search/helpers";
 import { WorkAlertNotice } from "./dashboard/WorkAlertNotice";
@@ -215,9 +216,11 @@ export default function Dashboard() {
   useEffect(() => {
     const unsubTables = subscribeAiShowTables(setAiTables);
     const unsubOpen = subscribeAiOpenReference((detail) => {
+      const parsedRef = parseReference(detail.reference);
       if (
         detail.kind === "purchasing" ||
-        /^(OC|PC)-/i.test(detail.reference)
+        parsedRef?.kind === "purchaseOrder" ||
+        parsedRef?.kind === "purchaseRequest"
       ) {
         goToTab("purchasing");
         return;

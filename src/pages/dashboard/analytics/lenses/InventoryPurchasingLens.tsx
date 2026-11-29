@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { WorkshopAnalyticsResult } from "@/lib/analytics";
+import { PURCHASE_ORDER_STATUS_META } from "@/lib/purchasing";
 import type { RequestFilterId } from "../../requests/types";
 import {
   PartsByCategoryChart,
@@ -265,9 +266,9 @@ export function InventoryPurchasingLens({
                         </DetailTitleButton>
                         <p className="truncate text-xs text-muted-foreground">
                           Hace {order.ageDays} d ·{" "}
-                          {order.status === "partial"
-                            ? "Recepción parcial"
-                            : "Pedida"}
+                          {PURCHASE_ORDER_STATUS_META[
+                            order.status as keyof typeof PURCHASE_ORDER_STATUS_META
+                          ]?.label ?? order.status}
                         </p>
                       </div>
                       <Badge variant="secondary" className="shrink-0 tabular-nums">

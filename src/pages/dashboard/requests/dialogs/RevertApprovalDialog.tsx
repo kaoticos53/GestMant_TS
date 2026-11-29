@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/workshop";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -122,11 +123,7 @@ export function RevertApprovalDialog({
       resetForm();
       onReverted?.();
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "No se pudo revertir la aprobación.",
-      );
+      toast.error(getErrorMessage(error));
     } finally {
       setSubmitting(false);
     }

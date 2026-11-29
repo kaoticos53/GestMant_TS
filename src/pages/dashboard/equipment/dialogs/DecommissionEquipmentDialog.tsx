@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { isPartPurchasable } from "@/lib/partLifecycle";
 import { getErrorMessage } from "@/lib/workshop";
 import type { Doc } from "@/convex/_generated/dataModel";
 import type { EquipmentDoc } from "../types";
@@ -42,7 +43,7 @@ export function DecommissionEquipmentDialog({
   >([]);
   const [busy, setBusy] = useState(false);
 
-  const activeParts = parts.filter((p) => p.lifecycleStatus !== "discontinued");
+  const activeParts = parts.filter((p) => isPartPurchasable(p.lifecycleStatus));
 
   const handleAddPart = () => {
     if (activeParts.length === 0) return;

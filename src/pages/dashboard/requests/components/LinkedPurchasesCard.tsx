@@ -6,17 +6,14 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { isPurchaseRequestAwaitingDelivery } from "@/lib/purchaseFlow";
+import {
+  isPurchaseRequestAwaitingDelivery,
+  isPurchaseRequestUntreated,
+} from "@/lib/purchaseFlow";
+import { PURCHASE_REQUEST_STATUS_META } from "@/lib/purchasing";
 import { canBuyForRequest } from "@/lib/requestFlow";
 import { getErrorMessage } from "@/lib/workshop";
 import type { RequestDoc } from "../types";
-
-const PURCHASE_STATUS_LABELS: Record<string, string> = {
-  pending: "Pendiente de orden",
-  ordered: "En orden de compra",
-  received: "Recibida",
-  cancelled: "Cancelada",
-};
 
 export interface LinkedPurchasesCardProps {
   request: RequestDoc;
@@ -112,7 +109,7 @@ export function LinkedPurchasesCard({
           {requests.map((item) => {
             const order = item.orderId ? orderById.get(item.orderId) : undefined;
             const statusLabel =
-              PURCHASE_STATUS_LABELS[item.status] ?? item.status;
+              PURCHASE_REQUEST_STATUS_META[item.status]?.label ?? item.status;
             return (
               <li
                 key={item._id}
@@ -154,7 +151,7 @@ export function LinkedPurchasesCard({
                     )
                   ) : (
                     onOpenPurchasing &&
-                    item.status === "pending" && (
+                    isPurchaseRequestUntreated(item.status) && (
                       <Button
                         type="button"
                         variant="ghost"

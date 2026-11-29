@@ -1,4 +1,5 @@
-import { equipmentLabel } from "@/lib/workshop";
+import { isIncidentInExternalRepair } from "@/lib/incidentFlow";
+import { equipmentLabel, formatCurrency } from "@/lib/workshop";
 import type { EquipmentDoc } from "../../../types";
 
 /**
@@ -7,10 +8,7 @@ import type { EquipmentDoc } from "../../../types";
  */
 export function formatExternalRepairCost(cost?: number): string {
   if (cost === undefined || cost === null) return "";
-  return cost.toLocaleString("es-ES", {
-    style: "currency",
-    currency: "EUR",
-  });
+  return formatCurrency(cost);
 }
 
 /**
@@ -20,7 +18,7 @@ export function getExternalRepairBadge(status: string): {
   label: string;
   isUnderRepair: boolean;
 } {
-  const isUnderRepair = status === "externalRepair";
+  const isUnderRepair = isIncidentInExternalRepair(status);
   return {
     label: isUnderRepair ? "En curso en el SAT externo" : "Retornada al taller",
     isUnderRepair,

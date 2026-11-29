@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isPartPurchasable } from "@/lib/partLifecycle";
 import { lineDelivered } from "@/lib/requestFlow";
 import { getErrorMessage } from "@/lib/workshop";
 import type { PartDoc, RequestDoc } from "../types";
@@ -58,7 +59,7 @@ export function ReplaceLineDialog({
   if (!currentLine) return null;
 
   const delivered = lineDelivered(currentLine, request.status);
-  const activeParts = parts.filter((p) => p.lifecycleStatus !== "discontinued");
+  const activeParts = parts.filter((p) => isPartPurchasable(p.lifecycleStatus));
 
   const handleSelectLine = (oldId: string) => {
     setSelectedOldId(oldId);
