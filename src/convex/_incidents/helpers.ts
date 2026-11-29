@@ -1,5 +1,6 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
+import { actorDisplayName } from "../_auth/actor";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { readAuditAlertRoles } from "../auditAlerts";
@@ -22,7 +23,7 @@ export function isModerator(user: Actor | null): boolean {
 }
 
 export function actorName(user: Actor): string {
-  return user.name?.trim() || user.email?.trim() || "Usuario del taller";
+  return actorDisplayName(user);
 }
 
 /** ¿La incidencia está en manos de este actor (técnico u orden de taller)? */

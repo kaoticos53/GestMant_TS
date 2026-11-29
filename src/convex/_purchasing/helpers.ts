@@ -1,5 +1,6 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
+import { actorDisplayName } from "../_auth/actor";
 import { lineRemaining } from "../../lib/requestFlow";
 import { isPartPurchasable } from "../../lib/partLifecycle";
 import { REQUEST_STATUSES } from "../schema";
@@ -69,7 +70,7 @@ export async function actorName(
   userId: Id<"users">,
 ): Promise<string> {
   const user = await ctx.db.get(userId);
-  return user?.name || user?.email || "Responsable de repuestos";
+  return actorDisplayName(user, "Responsable de repuestos");
 }
 
 /**

@@ -20,6 +20,8 @@
  *   que se libera con margen y no en el acto.
  */
 
+import { fetchBlobOrThrow } from "./binaryFetch";
+
 /** Tipo con el que se entrega el archivo al gestor de descargas. */
 const DOWNLOAD_TYPE = "application/octet-stream";
 
@@ -41,12 +43,7 @@ export async function downloadFileFromUrl(
   url: string,
   fileName: string,
 ): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`No se pudo descargar el archivo (${response.status}).`);
-  }
-
-  const received = await response.blob();
+  const received = await fetchBlobOrThrow(url, "No se pudo descargar el archivo");
   const blob =
     received.type === DOWNLOAD_TYPE
       ? received

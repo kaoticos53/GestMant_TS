@@ -5,6 +5,7 @@
  * él—, y aquí solo se le da de dónde tirar.
  */
 
+import { fetchBytesOrNull } from "./binaryFetch";
 import { downloadBlob } from "./export";
 import type { ReportLoadPhoto } from "./reportPackage";
 
@@ -17,14 +18,7 @@ import type { ReportLoadPhoto } from "./reportPackage";
  * en su sitio. Un parte al que le falta una foto se entrega igual.
  */
 export const loadReportPhoto: ReportLoadPhoto = async (src) => {
-  try {
-    const response = await fetch(src);
-    if (!response.ok) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.length > 0 ? bytes : null;
-  } catch {
-    return null;
-  }
+  return await fetchBytesOrNull(src);
 };
 
 /** Guarda el paquete en el disco con el nombre que le toque. */

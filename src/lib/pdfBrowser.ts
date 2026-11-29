@@ -8,6 +8,7 @@
  * aquí.
  */
 
+import { fetchBlobOrNull } from "./binaryFetch";
 import { downloadBlob } from "./export";
 import type { PdfImage } from "./pdf";
 import type { PdfLoadImage } from "./reportPdf";
@@ -24,9 +25,8 @@ import type { PdfLoadImage } from "./reportPdf";
  */
 export const loadPdfImage: PdfLoadImage = async (src) => {
   try {
-    const response = await fetch(src);
-    if (!response.ok) return null;
-    const blob = await response.blob();
+    const blob = await fetchBlobOrNull(src);
+    if (!blob) return null;
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
 

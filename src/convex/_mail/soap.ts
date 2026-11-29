@@ -25,9 +25,17 @@ export function failureLabel(status: number, fault: MailFault | null): string {
   return `Error HTTP ${status}`;
 }
 
+export type SoapHttpTransport = (
+  input: string,
+  init: RequestInit,
+) => Promise<Response>;
+
 /** Envía un sobre SOAP y convierte faults y respuestas no exitosas en error. */
-export async function postSoap(body: string): Promise<string> {
-  const response = await fetch(SOAP_ENDPOINT, {
+export async function postSoap(
+  body: string,
+  transport: SoapHttpTransport = fetch,
+): Promise<string> {
+  const response = await transport(SOAP_ENDPOINT, {
     method: "POST",
     headers: { "content-type": "text/xml; charset=utf-8" },
     body,
