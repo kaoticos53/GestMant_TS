@@ -23,7 +23,6 @@ import {
   type WorkshopQaAnswer,
 } from "../lib/ai";
 import { compactChatTurns } from "../lib/ai/memory";
-import { buildToolResultTable } from "../lib/ai/tables";
 import type { AiResultTable } from "../lib/ai/types";
 import { isClosedIncident } from "../lib/incidentFlow";
 import { PURCHASE_ORDER_STATUS_META } from "../lib/purchasing";
@@ -33,6 +32,7 @@ import { truncateWithEllipsis } from "../lib/text";
 import { INCIDENT_STATUS_META, STATUS_META } from "../lib/workshop";
 import { internal } from "./_generated/api";
 import { admitAiExecution, runTrackedAiCall } from "./_ai/execution";
+import { executeWorkshopTool } from "./_ai/toolDispatcher";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
@@ -940,124 +940,14 @@ async function dispatchWorkshopTool(
   },
   collectedTables?: AiResultTable[],
 ): Promise<string> {
-  if (!allowedNames.has(name)) {
-    return JSON.stringify({
-      error: "Herramienta no permitida para tu rol o módulo desactivado.",
-    });
-  }
-
-  let parsedArgs: Record<string, unknown> = {};
-  try {
-    const raw: unknown = JSON.parse(rawArgs || "{}");
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      parsedArgs = raw as Record<string, unknown>;
-    }
-  } catch {
-    parsedArgs = {};
-  }
-
-  const strArg = (key: string): string | undefined =>
-    typeof parsedArgs[key] === "string" ? parsedArgs[key] : undefined;
-
-  const recordTable = <T>(data: T): string => {
-    if (collectedTables) {
-      const table = buildToolResultTable(name, data);
-      if (table) {
-        const idx = collectedTables.findIndex((t) => t.kind === table.kind);
-        if (idx >= 0) collectedTables[idx] = table;
-        else collectedTables.push(table);
-      }
-    }
-    return JSON.stringify(data);
-  };
-
-  switch (name) {
-    case "get_workshop_stats":
-      return JSON.stringify(
-        await ctx.runQuery(internal._ai.workshopTools.queryStats, {}),
-      );
-    case "search_equipment":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.queryEquipment, {
-          query: strArg("query"),
-        }),
-      );
-    case "get_equipment_history":
-      return JSON.stringify(
-        await ctx.runQuery(internal._ai.workshopTools.queryEquipmentHistory, {
-          codeOrModel: strArg("codeOrModel") ?? "",
-          canIncidents: actor.canIncidents,
-          canParts: actor.canParts,
-        }),
-      );
-    case "search_incidents":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.queryIncidents, {
-          query: strArg("query"),
-          onlyOpen: strArg("onlyOpen") === "true",
-          assigneeId: strArg("mineOnly") === "true" ? actor.userId : undefined,
-        }),
-      );
-    case "search_spare_parts":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.querySpareParts, {
-          query: strArg("query"),
-          lowStockOnly: strArg("lowStockOnly") === "true",
-        }),
-      );
-    case "search_part_requests":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.queryPartRequests, {
-          query: strArg("query"),
-          requesterId:
-            actor.requestsOwnOnly || strArg("mineOnly") === "true"
-              ? actor.userId
-              : undefined,
-        }),
-      );
-    case "search_purchase_orders":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.queryPurchasing, {
-          query: strArg("query"),
-        }),
-      );
-    case "search_manuals":
-      return recordTable(
-        await ctx.runQuery(internal._ai.workshopTools.queryManuals, {
-          query: strArg("query"),
-        }),
-      );
-    case "search_workshop_memory":
-      return JSON.stringify(
-        await ctx.runAction(internal.aiMemory.searchMemoryHybrid, {
-          userId: actor.userId,
-          query: strArg("query") ?? "",
-          allowedModules: actor.allowedModules,
-          includeMailbox: actor.canViewMailbox,
-        }),
-      );
-    case "search_mailbox":
-      if (!actor.canViewMailbox) {
-        return JSON.stringify({ error: "Sin permiso para consultar tu buzón." });
-      }
-      return JSON.stringify(
-        await ctx.runQuery(internal._ai.workshopTools.queryMailbox, {
-          userId: actor.userId,
-          query: strArg("query"),
-          tag: strArg("tag"),
-        }),
-      );
-    case "search_movements":
-      return JSON.stringify(
-        await ctx.runQuery(internal._ai.workshopTools.queryMovements, {
-          query: strArg("query"),
-          canParts: actor.canParts,
-          canEquipment: actor.canEquipment,
-        }),
-      );
-    default:
-      return JSON.stringify({ error: `Herramienta desconocida: ${name}` });
-  }
+  return await executeWorkshopTool(
+    ctx,
+    name,
+    rawArgs,
+    allowedNames,
+    actor,
+    collectedTables,
+  );
 }
 
 /**

@@ -18,6 +18,11 @@ export interface DeepSeekUsage {
   durationMs: number;
 }
 
+export type AiHttpTransport = (
+  input: string,
+  init: RequestInit,
+) => Promise<Response>;
+
 export interface DeepSeekCallConfig {
   baseUrl: string;
   apiKey: string;
@@ -25,6 +30,7 @@ export interface DeepSeekCallConfig {
   messages: AiChatMessage[];
   maxTokens?: number;
   temperature?: number;
+  transport?: AiHttpTransport;
 }
 
 export interface DeepSeekToolCallConfig extends DeepSeekCallConfig {
@@ -130,8 +136,9 @@ async function postChatCompletion(
       : {}),
   });
 
+  const transport: AiHttpTransport = config.transport ?? fetch;
   const doFetch = () =>
-    fetch(endpoint, {
+    transport(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

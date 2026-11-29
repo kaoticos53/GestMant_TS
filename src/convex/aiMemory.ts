@@ -10,6 +10,7 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { fetchEmbeddingVector } from "./_ai/embeddings";
+import { buildWorkshopMemoryDraft } from "./_ai/memoryIndexers";
 import { createOrReuseJob } from "./backgroundJobs";
 import { JOB_STATUS, isCancelledJobStatus } from "../lib/backgroundJobs";
 import { AI_EMBEDDING_DIMENSIONS } from "../lib/ai/limits";
@@ -1142,122 +1143,7 @@ async function buildWorkshopDraft(
   module: SyncableWorkshopModule,
   entityId: string,
 ): Promise<MemoryChunkDraft | null> {
-  switch (module) {
-    case "incidents": {
-      const inc = await ctx.db.get(entityId as Id<"incidents">);
-      if (!inc || inc.deletedAt !== undefined || inc.archivedAt !== undefined) {
-        return null;
-      }
-      return formatIncidentChunk({
-        id: inc._id,
-        reference: inc.reference,
-        status: inc.status,
-        severity: inc.severity,
-        equipmentKind: inc.equipmentKind,
-        model: inc.model,
-        serialNumber: inc.serialNumber,
-        description: richDocToPlainText(inc.description),
-        resolution: inc.resolvedNote
-          ? richDocToPlainText(inc.resolvedNote)
-          : undefined,
-      });
-    }
-    case "equipment": {
-      const eq = await ctx.db.get(entityId as Id<"equipment">);
-      if (!eq) return null;
-      return formatEquipmentChunk({
-        id: eq._id,
-        code: eq.code ?? eq._id,
-        name: eq.name,
-        brand: eq.brand,
-        model: eq.model,
-        serialNumber: eq.serialNumber,
-        location: eq.location,
-        decommissionDate: eq.decommissionDate,
-      });
-    }
-    case "parts": {
-      const part = await ctx.db.get(entityId as Id<"spareParts">);
-      if (!part) return null;
-      return formatPartChunk({
-        id: part._id,
-        code: part.code,
-        name: part.name,
-        category: part.category,
-        stock: part.stock,
-        minStock: part.minStock,
-        unit: part.unit,
-        location: part.location,
-        supplier: part.supplier,
-        partNumber: part.partNumber,
-      });
-    }
-    case "manuals": {
-      const manual = await ctx.db.get(entityId as Id<"manuals">);
-      if (!manual) return null;
-      return formatManualChunk({
-        id: manual._id,
-        title: manual.title,
-        type: manual.type,
-        brand: manual.brand,
-        model: manual.model,
-      });
-    }
-    case "requests": {
-      const req = await ctx.db.get(entityId as Id<"partRequests">);
-      if (!req || req.deletedAt !== undefined || req.archivedAt !== undefined) {
-        return null;
-      }
-      return formatRequestChunk({
-        id: req._id,
-        reference: req.reference,
-        status: req.status,
-        priority: req.priority,
-        requesterName: req.requesterName,
-        equipment: req.equipment,
-        linesSummary: req.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
-      });
-    }
-    case "purchasing": {
-      const po = await ctx.db.get(entityId as Id<"purchaseOrders">);
-      if (!po) return null;
-      return formatPurchaseOrderChunk({
-        id: po._id,
-        reference: po.reference,
-        status: po.status,
-        supplier: po.supplier,
-        linesSummary: po.lines.map((l) => `${l.quantity}x ${l.name}`).join(", "),
-      });
-    }
-    case "movements": {
-      const stockMov = await ctx.db.get(entityId as Id<"stockMovements">);
-      if (stockMov) {
-        return formatStockMovementChunk({
-          id: stockMov._id,
-          partCode: stockMov.partCode,
-          partName: stockMov.partName,
-          kind: stockMov.kind,
-          delta: stockMov.delta,
-          actorName: stockMov.actorName,
-          reason: stockMov.reason,
-        });
-      }
-      const eqMov = await ctx.db.get(entityId as Id<"equipmentMovements">);
-      if (eqMov) {
-        return formatEquipmentMovementChunk({
-          id: eqMov._id,
-          equipmentCode: eqMov.equipmentCode,
-          equipmentName: eqMov.equipmentName,
-          kind: eqMov.kind,
-          fromLocation: eqMov.fromLocation,
-          toLocation: eqMov.toLocation,
-          actorName: eqMov.actorName,
-          note: eqMov.note,
-        });
-      }
-      return null;
-    }
-  }
+  return await buildWorkshopMemoryDraft(ctx, module, entityId);
 }
 
 export const syncWorkshopEntity = internalMutation({

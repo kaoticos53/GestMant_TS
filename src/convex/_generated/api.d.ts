@@ -11,6 +11,8 @@
 import type * as _ai_client from "../_ai/client.js";
 import type * as _ai_embeddings from "../_ai/embeddings.js";
 import type * as _ai_execution from "../_ai/execution.js";
+import type * as _ai_memoryIndexers from "../_ai/memoryIndexers.js";
+import type * as _ai_toolDispatcher from "../_ai/toolDispatcher.js";
 import type * as _ai_workshopTools from "../_ai/workshopTools.js";
 import type * as _auth_actor from "../_auth/actor.js";
 import type * as _auth_hash from "../_auth/hash.js";
@@ -113,6 +115,8 @@ declare const fullApi: ApiFromModules<{
   "_ai/client": typeof _ai_client;
   "_ai/embeddings": typeof _ai_embeddings;
   "_ai/execution": typeof _ai_execution;
+  "_ai/memoryIndexers": typeof _ai_memoryIndexers;
+  "_ai/toolDispatcher": typeof _ai_toolDispatcher;
   "_ai/workshopTools": typeof _ai_workshopTools;
   "_auth/actor": typeof _auth_actor;
   "_auth/hash": typeof _auth_hash;
