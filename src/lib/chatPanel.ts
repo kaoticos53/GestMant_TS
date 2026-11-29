@@ -1,3 +1,5 @@
+import { dispatchActionMap, type ActionHandlerMap } from "./reducer";
+
 /**
  * Estado del panel de mensajería (lista de conversaciones, chat abierto y
  * diálogo de «nuevo mensaje»). Vive fuera del componente para poder probar las
@@ -49,40 +51,33 @@ export function closesListOnOutsideClick(state: ChatPanelState): boolean {
   return state.listOpen && !isModalOpen(state);
 }
 
-type ChatPanelActionHandler<TId extends string> = {
-  [K in ChatPanelAction<TId>["type"]]: (
-    state: ChatPanelState<TId>,
-    action: Extract<ChatPanelAction<TId>, { type: K }>,
-  ) => ChatPanelState<TId>;
-};
-
-const CHAT_PANEL_HANDLERS: ChatPanelActionHandler<string> = {
-  "toggle-list": (state) => ({ ...state, listOpen: !state.listOpen }),
-  dismiss: (state) => ({ ...state, listOpen: false }),
-  "open-thread": (state, action) => ({
-    ...state,
-    listOpen: true,
-    composerOpen: false,
-    thread: action.thread,
-  }),
-  "close-thread": (state) => ({ ...state, listOpen: true, thread: null }),
-  "open-composer": (state) => ({ ...state, composerOpen: true }),
-  "close-composer": (state) => ({ ...state, composerOpen: false }),
-  sent: (state, action) => ({
-    ...state,
-    listOpen: true,
-    composerOpen: false,
-    thread: action.thread,
-  }),
-};
+function createChatPanelHandlers<
+  TId extends string,
+>(): ActionHandlerMap<ChatPanelState<TId>, ChatPanelAction<TId>> {
+  return {
+    "toggle-list": (state) => ({ ...state, listOpen: !state.listOpen }),
+    dismiss: (state) => ({ ...state, listOpen: false }),
+    "open-thread": (state, action) => ({
+      ...state,
+      listOpen: true,
+      composerOpen: false,
+      thread: action.thread,
+    }),
+    "close-thread": (state) => ({ ...state, listOpen: true, thread: null }),
+    "open-composer": (state) => ({ ...state, composerOpen: true }),
+    "close-composer": (state) => ({ ...state, composerOpen: false }),
+    sent: (state, action) => ({
+      ...state,
+      listOpen: true,
+      composerOpen: false,
+      thread: action.thread,
+    }),
+  };
+}
 
 export function chatPanelReducer<TId extends string>(
   state: ChatPanelState<TId>,
   action: ChatPanelAction<TId>,
 ): ChatPanelState<TId> {
-  const handler = CHAT_PANEL_HANDLERS[action.type] as unknown as (
-    s: ChatPanelState<TId>,
-    a: ChatPanelAction<TId>,
-  ) => ChatPanelState<TId>;
-  return handler(state, action);
+  return dispatchActionMap(createChatPanelHandlers<TId>(), state, action);
 }
