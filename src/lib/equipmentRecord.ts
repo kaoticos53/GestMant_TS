@@ -20,10 +20,10 @@
 import { heading, table } from "./markdown";
 import {
   MANUAL_KIND_META,
-  normalizeManualText,
   type ManualKind,
 } from "./manuals";
 import { richDocToMarkdown } from "./richDoc";
+import { slugifyText } from "./text";
 import {
   MAINTENANCE_META,
   PRIORITY_META,
@@ -120,19 +120,6 @@ export interface EquipmentRecordOptions {
   now?: number;
 }
 
-/** Título → trozo de nombre de archivo: minúsculas, sin acentos ni signos. */
-function slug(title: string): string {
-  return (
-    normalizeManualText(title)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      // Un nombre largo no puede dejar un archivo interminable; si el corte deja
-      // un guion suelto al final, se quita.
-      .slice(0, 60)
-      .replace(/-+$/, "") || "equipo"
-  );
-}
-
 /**
  * El nombre del documento, con la fecha dentro para que dos descargas del mismo
  * equipo no se pisen ni se confundan en una carpeta:
@@ -143,7 +130,7 @@ export function equipmentRecordPdfFilename(
   now: number = Date.now(),
 ): string {
   const day = new Date(now).toISOString().slice(0, 10);
-  return `ficha-equipo-${slug(name)}-${day}.pdf`;
+  return `ficha-equipo-${slugifyText(name, "equipo")}-${day}.pdf`;
 }
 
 /** Viñeta de la ficha, solo si el valor está. */

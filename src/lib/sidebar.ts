@@ -18,19 +18,18 @@ const VIEWPORT_RATIO_MAX = 0.4;
 const STORAGE_KEY = "pulso:sidebar-width";
 const COLLAPSED_KEY = "pulso:sidebar-collapsed";
 
+import {
+  readStorageString,
+  safeBrowserStorage,
+  type StorageAdapter,
+} from "./storage";
+
 /** Tipo mínimo de almacenamiento: sirve `localStorage` y un doble en los tests. */
-export interface WidthStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export type WidthStorage = StorageAdapter;
 
 /** `localStorage` del navegador, o `null` si el navegador lo bloquea. */
 export function safeLocalStorage(): WidthStorage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
+  return safeBrowserStorage();
 }
 
 /** Ancho máximo admitido en una ventana dada (nunca por debajo del mínimo). */
@@ -52,15 +51,10 @@ export function clampSidebarWidth(width: number, viewportWidth: number): number 
 
 /** Ancho guardado en el navegador (`null` si no hay ninguno o no es un número). */
 export function readSidebarWidth(storage: WidthStorage | null): number | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (raw === null) return null;
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  const raw = readStorageString(storage, STORAGE_KEY);
+  if (raw === null) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /** Guarda el ancho elegido; si el navegador no deja, se sigue usando igual. */

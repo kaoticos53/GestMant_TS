@@ -10,19 +10,13 @@
  * (`lib/pagination`).
  */
 
+import { DAY_MS } from "./constants";
+import { normalizeText } from "./text";
+
 /** Órdenes por fecha disponibles. */
 export type DateSortId = "recent" | "oldest";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Texto comparable: sin mayúsculas, sin acentos y sin espacios sobrantes. */
-export function normalizeText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
+export { normalizeText };
 
 /**
  * ¿Alguno de los campos contiene lo que se busca? Se comparan todos los campos

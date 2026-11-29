@@ -248,14 +248,7 @@ export function code128Barcode(value: string): Barcode {
 /* Dibujo                                                              */
 /* ------------------------------------------------------------------ */
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
+import { escapeXml } from "./text";
 
 /** Redondea a dos decimales: el SVG no necesita más y se lee mejor. */
 function mm(value: number): string {

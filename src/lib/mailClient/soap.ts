@@ -3,19 +3,13 @@
  * resueltos y devuelven XML. El token nunca se construye fuera de este módulo.
  */
 
+import { escapeXml } from "../text";
+
 const SOAP_NAMESPACE = "http://www.w3.org/2003/05/soap-envelope";
 const ZIMBRA_MAIL_NAMESPACE = "urn:zimbraMail";
 const ZIMBRA_ACCOUNT_NAMESPACE = "urn:zimbraAccount";
 
-/** Escapa texto y atributos para no inyectar XML desde datos del servidor. */
-export function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
+export { escapeXml };
 
 function buildEnvelope(body: string, authToken?: string | null): string {
   const header = authToken

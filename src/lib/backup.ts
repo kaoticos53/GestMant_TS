@@ -593,6 +593,26 @@ const ARRAY_REF_FIELDS: Record<string, readonly string[]> = {
   spareParts: ["compatibleWith", "compatibleModels"],
 };
 
+function remapLineIds(
+  lines: unknown,
+  fields: readonly string[],
+  idMap: ReadonlyMap<string, string>,
+): unknown {
+  if (!Array.isArray(lines)) return lines;
+  return lines.map((line) => {
+    if (!line || typeof line !== "object" || Array.isArray(line)) return line;
+    const lineObj = { ...(line as Record<string, unknown>) };
+    for (const field of fields) {
+      const value = lineObj[field];
+      if (typeof value === "string") {
+        const mapped = idMap.get(value);
+        if (mapped !== undefined) lineObj[field] = mapped;
+      }
+    }
+    return lineObj;
+  });
+}
+
 /**
  * Limpia `_id` y `_creationTime` del documento exportado y remapea sus claves
  * foráneas conocidas al nuevo `_id` asignado durante la restauración.
@@ -645,49 +665,16 @@ export function remapBackupDocument(
   }
 
   if (table === "partRequests" && Array.isArray(clone.lines)) {
-    clone.lines = clone.lines.map((line) => {
-      if (!line || typeof line !== "object" || Array.isArray(line)) return line;
-      const lineObj = { ...(line as Record<string, unknown>) };
-      if (typeof lineObj.sparePartId === "string") {
-        const mapped = idMap.get(lineObj.sparePartId);
-        if (mapped !== undefined) {
-          lineObj.sparePartId = mapped;
-        }
-      }
-      return lineObj;
-    });
-  }
-
-  if (table === "purchaseOrders" && Array.isArray(clone.lines)) {
-    clone.lines = clone.lines.map((line) => {
-      if (!line || typeof line !== "object" || Array.isArray(line)) return line;
-      const lineObj = { ...(line as Record<string, unknown>) };
-      if (typeof lineObj.sparePartId === "string") {
-        const mapped = idMap.get(lineObj.sparePartId);
-        if (mapped !== undefined) lineObj.sparePartId = mapped;
-      }
-      if (typeof lineObj.purchaseRequestId === "string") {
-        const mapped = idMap.get(lineObj.purchaseRequestId);
-        if (mapped !== undefined) lineObj.purchaseRequestId = mapped;
-      }
-      return lineObj;
-    });
-  }
-
-  if (table === "receptions" && Array.isArray(clone.lines)) {
-    clone.lines = clone.lines.map((line) => {
-      if (!line || typeof line !== "object" || Array.isArray(line)) return line;
-      const lineObj = { ...(line as Record<string, unknown>) };
-      if (typeof lineObj.sparePartId === "string") {
-        const mapped = idMap.get(lineObj.sparePartId);
-        if (mapped !== undefined) lineObj.sparePartId = mapped;
-      }
-      if (typeof lineObj.purchaseRequestId === "string") {
-        const mapped = idMap.get(lineObj.purchaseRequestId);
-        if (mapped !== undefined) lineObj.purchaseRequestId = mapped;
-      }
-      return lineObj;
-    });
+    clone.lines = remapLineIds(clone.lines, ["sparePartId"], idMap);
+  } else if (
+    (table === "purchaseOrders" || table === "receptions") &&
+    Array.isArray(clone.lines)
+  ) {
+    clone.lines = remapLineIds(
+      clone.lines,
+      ["sparePartId", "purchaseRequestId"],
+      idMap,
+    );
   }
 
   // Después de remapear las referencias entre tablas, se cambian los ids de

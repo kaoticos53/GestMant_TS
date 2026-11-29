@@ -155,14 +155,7 @@ export function reporterFirstName(name: string): string {
   return first && first.length > 0 ? first : "hola";
 }
 
-/** Escapa lo que va dentro del HTML del correo. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+import { escapeHtml } from "./text";
 
 /** La dirección pública de la app, sin barra final, o null si no se conoce. */
 function appBase(appUrl: string | null | undefined): string | null {

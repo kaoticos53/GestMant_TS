@@ -107,13 +107,11 @@ export function manualTitleFromFile(fileName: string): string {
     .trim();
 }
 
+import { normalizeText } from "./text";
+
 /** Un tipo y un modelo se comparan sin acentos, sin mayúsculas y sin sobras. */
 export function normalizeManualText(value: string | null | undefined): string {
-  return (value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  return normalizeText(value ?? "");
 }
 
 /**

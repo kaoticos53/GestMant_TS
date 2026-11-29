@@ -4,6 +4,7 @@
  */
 
 import type { CsvCell } from "./export";
+import { normalizeText } from "./text";
 import { formatDateTime } from "./workshop";
 
 /** Versión del sobre de metadatos que escriben los eventos nuevos. */
@@ -169,19 +170,12 @@ export function securityAuditCsvTable(entries: readonly SecurityAuditEntry[]): {
   return { header, rows };
 }
 
-function normalizeAuditText(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
 /** Filtra trazas de seguridad por texto sobre actor, objetivo, acción o detalles. */
 export function filterSecurityAuditEntries<T extends SecurityAuditEntry>(
   entries: readonly T[],
   query: string,
 ): T[] {
-  const q = normalizeAuditText(query.trim());
+  const q = normalizeText(query);
   if (!q) return [...entries];
   return entries.filter((entry) =>
     [
@@ -191,6 +185,6 @@ export function filterSecurityAuditEntries<T extends SecurityAuditEntry>(
       entry.action,
       securityActionLabel(entry.action),
       formatSecurityMetadata(entry.metadata),
-    ].some((field) => normalizeAuditText(field).includes(q)),
+    ].some((field) => normalizeText(field).includes(q)),
   );
 }

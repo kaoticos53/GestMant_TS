@@ -21,22 +21,20 @@ export const DEFAULT_QUEUE_DENSITY: Density = "compact";
 
 const STORAGE_KEY = "pulso:queue-density";
 
+import {
+  readStorageString,
+  writeStorageString,
+  type StorageAdapter,
+} from "./storage";
+
 /** Tipo mínimo de almacenamiento: sirve `localStorage` y un doble en los tests. */
-export interface DensityStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export type DensityStorage = StorageAdapter;
 
 /** La densidad guardada, o `null` si no hay ninguna o no se entiende. */
 export function readDensity(storage: DensityStorage | null): Density | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (raw === "compact" || raw === "comfortable") return raw;
-    return null;
-  } catch {
-    return null;
-  }
+  const raw = readStorageString(storage, STORAGE_KEY);
+  if (raw === "compact" || raw === "comfortable") return raw;
+  return null;
 }
 
 /** Guarda la densidad elegida; si el navegador no deja, se sigue usando igual. */
@@ -44,12 +42,7 @@ export function writeDensity(
   storage: DensityStorage | null,
   density: Density,
 ): void {
-  if (!storage) return;
-  try {
-    storage.setItem(STORAGE_KEY, density);
-  } catch {
-    // Modo privado o almacenamiento lleno: la preferencia no persiste.
-  }
+  writeStorageString(storage, STORAGE_KEY, density);
 }
 
 /** La densidad con la que abre una cola: la guardada o la de partida. */

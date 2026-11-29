@@ -40,3 +40,39 @@ export function truncateWithEllipsis(value: string, max: number): string {
   if (value.length <= max) return toWellFormedText(value);
   return `${safeSlice(value, Math.max(0, max - 1))}…`;
 }
+
+/** Texto comparable: sin mayúsculas, sin acentos (NFD) y sin espacios sobrantes. */
+export function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/** Convierte un título o nombre en un slug ASCII seguro para nombres de archivo. */
+export function slugifyText(
+  value: string,
+  fallback = "archivo",
+  maxLen = 60,
+): string {
+  const clean = normalizeText(value)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLen);
+  return clean || fallback;
+}
+
+/** Escapa caracteres especiales para inserción segura en HTML. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Escapa caracteres especiales para inserción segura en XML / SVG. */
+export function escapeXml(value: string): string {
+  return escapeHtml(value).replace(/'/g, "&apos;");
+}

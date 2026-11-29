@@ -116,14 +116,7 @@ export function resolveShareMode(
   return { ok: true, mode: requested };
 }
 
-/** Recorta sin partir un par sustituto (emojis y letras fuera del BMP). */
-function sliceChars(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  let end = maxChars;
-  const code = text.charCodeAt(end - 1);
-  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
-  return text.slice(0, end);
-}
+import { safeSlice } from "./text";
 
 /** Texto recortado y si hubo recorte, para poder avisarlo en la copia. */
 export function truncateShareText(
@@ -131,7 +124,7 @@ export function truncateShareText(
   maxChars: number,
 ): { value: string; truncated: boolean } {
   if (text.length <= maxChars) return { value: text, truncated: false };
-  return { value: sliceChars(text, maxChars), truncated: true };
+  return { value: safeSlice(text, maxChars), truncated: true };
 }
 
 /**

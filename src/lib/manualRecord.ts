@@ -19,12 +19,12 @@ import {
   manualFileVersions,
   manualHistory,
   manualScopeLabel,
-  normalizeManualText,
   type ManualChangeLike,
   type ManualKind,
 } from "./manuals";
 import { heading, table } from "./markdown";
 import { richDocToMarkdown } from "./richDoc";
+import { slugifyText } from "./text";
 import { formatDateTime, formatFileSize } from "./workshop";
 
 /** Lo que la ficha de un manual sabe y entra en el documento. */
@@ -53,19 +53,6 @@ export interface ManualRecordOptions {
   now?: number;
 }
 
-/** Título → trozo de nombre de archivo: minúsculas, sin acentos ni signos. */
-function slug(title: string): string {
-  return (
-    normalizeManualText(title)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      // Un título largo no puede dejar un nombre de archivo interminable; si el
-      // corte deja un guion suelto al final, se quita.
-      .slice(0, 60)
-      .replace(/-+$/, "") || "manual"
-  );
-}
-
 /**
  * El nombre del documento, con la fecha dentro para que dos descargas del mismo
  * manual no se pisen ni se confundan en una carpeta:
@@ -76,7 +63,7 @@ export function manualRecordPdfFilename(
   now: number = Date.now(),
 ): string {
   const day = new Date(now).toISOString().slice(0, 10);
-  return `ficha-manual-${slug(title)}-${day}.pdf`;
+  return `ficha-manual-${slugifyText(title, "manual")}-${day}.pdf`;
 }
 
 /** De qué es el manual: del equipo, del modelo o suelto (como en su ficha). */

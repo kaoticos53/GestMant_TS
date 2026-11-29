@@ -862,6 +862,7 @@ const INCIDENT_STATUS_ORDER: IncidentStatus[] = [
   "workshop",
   "waitingParts",
   "repairing",
+  "externalRepair",
   "resolved",
   "unresolved",
 ];

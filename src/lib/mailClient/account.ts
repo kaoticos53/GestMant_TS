@@ -5,18 +5,28 @@
  * escribir.
  */
 
+import { looksLikeEmail } from "../mail";
+import {
+  DEFAULT_CACHE_LIMIT_BYTES,
+  DEFAULT_CACHE_RETENTION_DAYS,
+  MAX_CACHE_LIMIT_BYTES,
+  MAX_CACHE_RETENTION_DAYS,
+  MIN_CACHE_LIMIT_BYTES,
+  MIN_CACHE_RETENTION_DAYS,
+  clampCacheLimit,
+  clampRetentionDays,
+} from "./cache";
+
 /** Servidor fijo del buzón. No se acepta un host del cliente (SSRF). */
 export const MAIL_SERVER_URL = "https://hermes.rtva.es";
 
-const MIB = 1024 * 1024;
+export const MAIL_CACHE_DEFAULT_LIMIT_BYTES = DEFAULT_CACHE_LIMIT_BYTES;
+export const MAIL_CACHE_MIN_LIMIT_BYTES = MIN_CACHE_LIMIT_BYTES;
+export const MAIL_CACHE_MAX_LIMIT_BYTES = MAX_CACHE_LIMIT_BYTES;
 
-export const MAIL_CACHE_DEFAULT_LIMIT_BYTES = 512 * MIB;
-export const MAIL_CACHE_MIN_LIMIT_BYTES = 128 * MIB;
-export const MAIL_CACHE_MAX_LIMIT_BYTES = 2 * 1024 * MIB;
-
-export const MAIL_CACHE_DEFAULT_RETENTION_DAYS = 30;
-export const MAIL_CACHE_MIN_RETENTION_DAYS = 7;
-export const MAIL_CACHE_MAX_RETENTION_DAYS = 365;
+export const MAIL_CACHE_DEFAULT_RETENTION_DAYS = DEFAULT_CACHE_RETENTION_DAYS;
+export const MAIL_CACHE_MIN_RETENTION_DAYS = MIN_CACHE_RETENTION_DAYS;
+export const MAIL_CACHE_MAX_RETENTION_DAYS = MAX_CACHE_RETENTION_DAYS;
 
 /**
  * Un buzón de Zimbra es una dirección completa; el servidor rechaza el usuario
@@ -25,37 +35,13 @@ export const MAIL_CACHE_MAX_RETENTION_DAYS = 365;
 export function normalizeMailAddress(raw: string): string | null {
   const value = raw.trim().toLowerCase();
   if (value.length === 0 || value.length > 320) return null;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return null;
+  if (!looksLikeEmail(value)) return null;
   return value;
 }
 
-/** Un entero dentro de [min, max]; un valor inválido cae al valor de partida. */
-function clampInteger(
-  value: number,
-  min: number,
-  max: number,
-  fallback: number,
-): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(value)));
-}
-
-/** Límite de caché en bytes, entre 128 MiB y 2 GiB. */
-export function clampCacheLimit(value: number): number {
-  return clampInteger(
-    value,
-    MAIL_CACHE_MIN_LIMIT_BYTES,
-    MAIL_CACHE_MAX_LIMIT_BYTES,
-    MAIL_CACHE_DEFAULT_LIMIT_BYTES,
-  );
-}
+export { clampCacheLimit };
 
 /** Retención en días, entre 7 y 365. */
 export function clampCacheRetention(value: number): number {
-  return clampInteger(
-    value,
-    MAIL_CACHE_MIN_RETENTION_DAYS,
-    MAIL_CACHE_MAX_RETENTION_DAYS,
-    MAIL_CACHE_DEFAULT_RETENTION_DAYS,
-  );
+  return clampRetentionDays(value);
 }

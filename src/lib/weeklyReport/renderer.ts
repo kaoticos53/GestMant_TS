@@ -6,14 +6,9 @@ import {
   type WeeklyEmail,
 } from "./types";
 
-/** Escapa lo que va dentro del HTML del correo. */
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+import { escapeHtml } from "../text";
+
+export { escapeHtml };
 
 /** «5 incidencias», con el singular bien puesto. */
 export function count(value: number, singular: string, plural: string): string {
