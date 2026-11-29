@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import {
   ExternalLink,
@@ -31,6 +30,7 @@ import {
   type PartLifecycleStatus,
 } from "@/lib/partLifecycle";
 import { modelLabel } from "../helpers";
+import { usePartDetailActions } from "../hooks/usePartDetailActions";
 import type { EquipmentModelDoc, PartDoc } from "../types";
 import { PartMovementsSection } from "./PartMovementsSection";
 
@@ -61,10 +61,14 @@ export function PartDetailSheet({
   onSelectModel,
   onSelectPart,
 }: PartDetailSheetProps) {
-  const updatePart = useMutation(api.spareParts.update);
-  const requestRestock = useMutation(api.purchasing.requestRestock);
-  const [savingLifecycle, setSavingLifecycle] = useState(false);
-  const [requestingRestock, setRequestingRestock] = useState(false);
+  const {
+    requestRestock,
+    savingLifecycle,
+    requestingRestock,
+    setRequestingRestock,
+    handleLifecycleChange,
+    handleReplacementChange,
+  } = usePartDetailActions();
   const movements = useQuery(
     api.stockMovements.listByPart,
     part ? { sparePartId: part._id, limit: 15 } : "skip",
@@ -245,21 +249,12 @@ export function PartDetailSheet({
                       <select
                         value={part.lifecycleStatus ?? "active"}
                         disabled={savingLifecycle}
-                        onChange={async (event) => {
-                          setSavingLifecycle(true);
-                          try {
-                            await updatePart({
-                              id: part._id,
-                              lifecycleStatus: event.target
-                                .value as PartLifecycleStatus,
-                            });
-                            toast.success("Estado del repuesto actualizado.");
-                          } catch (err) {
-                            toast.error(getErrorMessage(err));
-                          } finally {
-                            setSavingLifecycle(false);
-                          }
-                        }}
+                        onChange={(event) =>
+                          void handleLifecycleChange(
+                            part._id,
+                            event.target.value as PartLifecycleStatus,
+                          )
+                        }
                         className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs shadow-xs"
                       >
                         {Object.entries(PART_LIFECYCLE_META).map(
@@ -279,26 +274,12 @@ export function PartDetailSheet({
                       <select
                         value={part.replacementPartId ?? ""}
                         disabled={savingLifecycle}
-                        onChange={async (event) => {
-                          const val = event.target.value;
-                          setSavingLifecycle(true);
-                          try {
-                            await updatePart({
-                              id: part._id,
-                              ...(val
-                                ? {
-                                    replacementPartId:
-                                      val as PartDoc["_id"],
-                                  }
-                                : { clearReplacementPart: true }),
-                            });
-                            toast.success("Repuesto equivalente actualizado.");
-                          } catch (err) {
-                            toast.error(getErrorMessage(err));
-                          } finally {
-                            setSavingLifecycle(false);
-                          }
-                        }}
+                        onChange={(event) =>
+                          void handleReplacementChange(
+                            part._id,
+                            event.target.value,
+                          )
+                        }
                         className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs shadow-xs"
                       >
                         <option value="">Sin equivalente</option>
