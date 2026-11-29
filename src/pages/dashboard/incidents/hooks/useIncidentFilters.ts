@@ -13,8 +13,7 @@ import {
 } from "@/lib/workshop";
 import { useRowsThatFit } from "@/hooks/use-rows-that-fit";
 import { useTablePagination } from "@/hooks/use-table-pagination";
-import { initialQueueDensity, writeDensity, type Density } from "@/lib/density";
-import { safeLocalStorage } from "@/lib/sidebar";
+import { useQueueDensity } from "@/hooks/use-queue-density";
 import type { QueueSortId } from "../../QueueToolbar";
 import { STATUS_RANK, type IncidentDoc } from "../types";
 
@@ -81,15 +80,7 @@ export function useIncidentFilters({
   // La vista de la cola (cómoda o compacta) se recuerda entre visitas: es una
   // preferencia de quien trabaja, no del módulo. Abre en compacta, que es donde
   // caben más casos por pantalla.
-  const [density, setDensity] = useState<Density>(() =>
-    initialQueueDensity(safeLocalStorage()),
-  );
-  const compact = density === "compact";
-  const setCompact = (value: boolean) => {
-    const next: Density = value ? "compact" : "comfortable";
-    setDensity(next);
-    writeDensity(safeLocalStorage(), next);
-  };
+  const { compact, setCompact } = useQueueDensity();
 
   const searchableIndex = useMemo(
     () =>

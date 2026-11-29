@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useBulkArchiveSelection } from "@/hooks/use-bulk-archive-selection";
 import { getErrorMessage } from "@/lib/workshop";
 import { archiveWithUndoToast, unarchiveSuccessToast } from "@/lib/archiveToasts";
 import { useIncidentFilters } from "./useIncidentFilters";
@@ -36,10 +37,18 @@ export function useIncidentsViewState({
   const selfAssignIncident = useMutation(api.incidents.selfAssign);
   const [archivingId, setArchivingId] = useState<string | null>(null);
   const [selfAssigningId, setSelfAssigningId] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<Id<"incidents">>>(
-    () => new Set(),
-  );
-  const [bulkArchiving, setBulkArchiving] = useState(false);
+  const {
+    selectedIds,
+    bulkArchiving,
+    toggleSelect,
+    removeSelectedId,
+    clearSelection,
+    handleBulkArchive,
+  } = useBulkArchiveSelection<Id<"incidents">>({
+    archiveOne: (incidentId) => archiveIncident({ incidentId }),
+    singularLabel: "incidencia",
+    pluralLabel: "incidencias",
+  });
 
   const filterState = useIncidentFilters({
     incidents,
@@ -50,19 +59,6 @@ export function useIncidentsViewState({
     initialMineOnly,
     initialPriority,
   });
-
-  const toggleSelect = (id: Id<"incidents">) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const clearSelection = () => {
-    setSelectedIds(new Set());
-  };
 
   const handleSelfAssign = async (incident: IncidentDoc) => {
     setSelfAssigningId(incident._id);
@@ -83,12 +79,7 @@ export function useIncidentsViewState({
     setArchivingId(incident._id);
     try {
       await archiveIncident({ incidentId: incident._id });
-      setSelectedIds((prev) => {
-        if (!prev.has(incident._id)) return prev;
-        const next = new Set(prev);
-        next.delete(incident._id);
-        return next;
-      });
+      removeSelectedId(incident._id);
       archiveWithUndoToast({
         reference: incident.reference,
         noun: "incidencia",
@@ -105,41 +96,6 @@ export function useIncidentsViewState({
       toast.error(getErrorMessage(error));
     } finally {
       setArchivingId(null);
-    }
-  };
-
-  const handleBulkArchive = async () => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0) return;
-    setBulkArchiving(true);
-    try {
-      const results = await Promise.allSettled(
-        ids.map((incidentId) => archiveIncident({ incidentId })),
-      );
-      let ok = 0;
-      const failedIds = new Set<Id<"incidents">>();
-      results.forEach((res, idx) => {
-        if (res.status === "fulfilled") {
-          ok += 1;
-        } else {
-          failedIds.add(ids[idx]);
-        }
-      });
-      setSelectedIds(failedIds);
-      if (ok > 0) {
-        toast.success(
-          ok === 1
-            ? "1 incidencia archivada"
-            : `${ok} incidencias archivadas`,
-        );
-      }
-      if (failedIds.size > 0) {
-        toast.error(
-          `${failedIds.size} incidencia(s) no se pudieron archivar`,
-        );
-      }
-    } finally {
-      setBulkArchiving(false);
     }
   };
 

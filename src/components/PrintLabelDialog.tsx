@@ -1,16 +1,12 @@
-import { useMemo, useState } from "react";
 import { Printer, Tag } from "lucide-react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import { useLabelPrintPreview } from "@/hooks/use-label-print-preview";
 import {
-  DEFAULT_LABEL_SIZE,
   LABEL_SIZES,
   labelPrintDocument,
-  labelSize,
-  labelSvg,
   type LabelData,
-  type LabelSizeId,
 } from "@/lib/labelGenerator";
 import { printLabelDocument } from "@/lib/labelBrowser";
 import { getErrorMessage } from "@/lib/workshop";
@@ -90,28 +86,18 @@ function PrintLabelDialogBody({
   label: LabelData;
   onClose: () => void;
 }) {
-  const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE);
-  const [copiesInput, setCopiesInput] = useState("1");
+  const {
+    sizeId,
+    setSizeId,
+    copiesInput,
+    setCopiesInput,
+    size,
+    previewSrc,
+    exceedsMax,
+    copies: count,
+    normalizeCopiesOnBlur,
+  } = useLabelPrintPreview({ previewLabel: label, maxCopies: MAX_COPIES });
   const logPrint = useMutation(api.audit.logLabelPrint);
-
-  const size = labelSize(sizeId);
-  const svg = useMemo(() => labelSvg(label, size), [label, size]);
-  // El SVG va como `img` y no como HTML inyectado: un nombre con `<` no puede
-  // convertirse en marcado dentro de la aplicación.
-  const previewSrc = useMemo(
-    () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-    [svg],
-  );
-
-  const parsedCopies = Number.parseInt(copiesInput, 10);
-  const exceedsMax = Number.isFinite(parsedCopies) && parsedCopies > MAX_COPIES;
-  const count = Number.isFinite(parsedCopies)
-    ? Math.min(MAX_COPIES, Math.max(1, parsedCopies))
-    : 1;
-
-  const normalizeCopiesOnBlur = () => {
-    setCopiesInput(String(count));
-  };
 
   const handlePrint = () => {
     // Se comprueba aquí, no al pulsar: el botón se deshabilita y el mensaje

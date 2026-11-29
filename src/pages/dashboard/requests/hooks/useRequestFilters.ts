@@ -4,8 +4,7 @@ import { groupByDate, matchesQuery, sortByDate } from "@/lib/browse";
 import { requestMatchesEquipment } from "@/lib/workshop";
 import { useRowsThatFit } from "@/hooks/use-rows-that-fit";
 import { useTablePagination } from "@/hooks/use-table-pagination";
-import { initialQueueDensity, writeDensity, type Density } from "@/lib/density";
-import { safeLocalStorage } from "@/lib/sidebar";
+import { useQueueDensity } from "@/hooks/use-queue-density";
 import type { QueueSortId } from "../../QueueToolbar";
 import type { EquipmentDoc, RequestDoc, RequestFilterId } from "../types";
 import { countByStatus, inQueueOrder, searchableFields } from "../helpers";
@@ -36,15 +35,7 @@ export function useRequestFilters({
   const [sort, setSort] = useState<QueueSortId>("recent");
   // Misma preferencia que la cola de incidencias: la vista se recuerda y abre en
   // compacta, que es la que deja más peticiones a la vista.
-  const [density, setDensity] = useState<Density>(() =>
-    initialQueueDensity(safeLocalStorage()),
-  );
-  const compact = density === "compact";
-  const setCompact = (value: boolean) => {
-    const next: Density = value ? "compact" : "comfortable";
-    setDensity(next);
-    writeDensity(safeLocalStorage(), next);
-  };
+  const { compact, setCompact } = useQueueDensity();
 
   const filterEquipment = equipment.find(
     (item) => item._id === equipmentFilter,

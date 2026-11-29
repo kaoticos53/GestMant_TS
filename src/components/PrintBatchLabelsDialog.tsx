@@ -3,6 +3,7 @@ import { useMutation } from "convex/react";
 import { Printer, Tags } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import { useLabelPrintPreview } from "@/hooks/use-label-print-preview";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -16,15 +17,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { printLabelDocument } from "@/lib/labelBrowser";
 import {
-  DEFAULT_LABEL_SIZE,
   isPrintableLabel,
   LABEL_SIZES,
   labelPrintDocument,
-  labelSize,
-  labelSvg,
   type LabelData,
   type LabelKind,
-  type LabelSizeId,
 } from "@/lib/labelGenerator";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/workshop";
@@ -106,8 +103,6 @@ function PrintBatchLabelsDialogBody({
           .map((_, index) => index),
       ),
   );
-  const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE);
-  const [copiesInput, setCopiesInput] = useState("1");
   const logPrint = useMutation(api.audit.logLabelPrint);
 
   const selectedLabels = useMemo(
@@ -116,23 +111,18 @@ function PrintBatchLabelsDialogBody({
   );
 
   const firstSelected = selectedLabels[0] ?? null;
-  const size = labelSize(sizeId);
-  const previewSvg = useMemo(
-    () => (firstSelected ? labelSvg(firstSelected, size) : ""),
-    [firstSelected, size],
-  );
-  const previewSrc = useMemo(
-    () =>
-      previewSvg
-        ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewSvg)}`
-        : "",
-    [previewSvg],
-  );
-
-  const parsedCopies = Number.parseInt(copiesInput, 10);
-  const copies = Number.isFinite(parsedCopies)
-    ? Math.min(MAX_BATCH_COPIES, Math.max(1, parsedCopies))
-    : 1;
+  const {
+    sizeId,
+    setSizeId,
+    copiesInput,
+    setCopiesInput,
+    size,
+    previewSrc,
+    copies,
+  } = useLabelPrintPreview({
+    previewLabel: firstSelected,
+    maxCopies: MAX_BATCH_COPIES,
+  });
 
   const toggleIndex = (index: number) => {
     setSelectedIndices((prev) => {
