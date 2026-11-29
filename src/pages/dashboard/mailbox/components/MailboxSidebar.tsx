@@ -16,21 +16,16 @@ import type { MailboxAccount, MailboxFolder } from "../types";
 
 export type MobilePane = "folders" | "messages" | "message";
 
+const FOLDER_ICONS: Record<string, typeof Inbox> = {
+  inbox: Inbox,
+  sent: Send,
+  drafts: FileText,
+  trash: Trash2,
+  junk: Archive,
+};
+
 function folderIcon(kind: string | null) {
-  switch (kind) {
-    case "inbox":
-      return Inbox;
-    case "sent":
-      return Send;
-    case "drafts":
-      return FileText;
-    case "trash":
-      return Trash2;
-    case "junk":
-      return Archive;
-    default:
-      return Folder;
-  }
+  return (kind ? FOLDER_ICONS[kind] : undefined) ?? Folder;
 }
 
 export function MailboxSidebar({

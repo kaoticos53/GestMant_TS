@@ -28,27 +28,28 @@ import { MailIndexSection } from "./MailIndexSection";
 
 const MIB = 1024 * 1024;
 
+const MAILBOX_STATUS_LABELS: Record<string, string> = {
+  connected: "Conectado",
+  reauthRequired: "Credenciales caducadas",
+  error: "Error de conexión",
+};
+
+const MAILBOX_STATUS_CLASSES: Record<string, string> = {
+  connected:
+    "border-emerald-600/25 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300",
+  reauthRequired: "border-destructive/30 bg-destructive/5 text-destructive",
+  error: "border-destructive/30 bg-destructive/5 text-destructive",
+};
+
 function statusLabel(status: string): string {
-  switch (status) {
-    case "connected":
-      return "Conectado";
-    case "reauthRequired":
-      return "Credenciales caducadas";
-    case "error":
-      return "Error de conexión";
-    default:
-      return "Sin conectar";
-  }
+  return MAILBOX_STATUS_LABELS[status] ?? "Sin conectar";
 }
 
 function statusClass(status: string): string {
-  if (status === "connected") {
-    return "border-emerald-600/25 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300";
-  }
-  if (status === "reauthRequired" || status === "error") {
-    return "border-destructive/30 bg-destructive/5 text-destructive";
-  }
-  return "border-border bg-muted/60 text-muted-foreground";
+  return (
+    MAILBOX_STATUS_CLASSES[status] ??
+    "border-border bg-muted/60 text-muted-foreground"
+  );
 }
 
 type MailboxFolder = MailboxFolderItem;

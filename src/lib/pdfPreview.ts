@@ -56,14 +56,15 @@ export function pdfPreviewProblem(
   return null;
 }
 
+const PDF_PREVIEW_PROBLEM_MESSAGES: Record<PdfPreviewProblem, string> = {
+  too_large:
+    "El archivo es demasiado grande para verlo aquí. Descárgalo para abrirlo.",
+  not_pdf:
+    "El archivo no es un PDF válido, así que no se puede previsualizar. Descárgalo para revisarlo.",
+  empty: "El archivo está vacío.",
+};
+
 /** Mensaje para el técnico cuando el visor no puede enseñar el archivo. */
 export function pdfPreviewProblemMessage(problem: PdfPreviewProblem): string {
-  switch (problem) {
-    case "too_large":
-      return "El archivo es demasiado grande para verlo aquí. Descárgalo para abrirlo.";
-    case "not_pdf":
-      return "El archivo no es un PDF válido, así que no se puede previsualizar. Descárgalo para revisarlo.";
-    case "empty":
-      return "El archivo está vacío.";
-  }
+  return PDF_PREVIEW_PROBLEM_MESSAGES[problem];
 }

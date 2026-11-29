@@ -63,6 +63,42 @@ export function countByStatus(
 /**
  * La decisión de una petición en una línea: quién la tomó, cuándo y por qué.
  */
+type DecisionLineContext = {
+  reason: (value: string | undefined) => string;
+  at: (value: number | undefined) => string;
+  partialReturnSuffix: string;
+};
+
+const DECISION_LINE_BUILDERS: Partial<
+  Record<
+    RequestDoc["status"],
+    (request: RequestDoc, ctx: DecisionLineContext) => string
+  >
+> = {
+  approved: (request, { at, reason, partialReturnSuffix }) =>
+    `Aprobada por ${request.decidedBy ?? "el responsable"}${at(
+      request.decidedAt,
+    )}${reason(request.decisionNote)}${partialReturnSuffix}`,
+  rejected: (request, { reason }) =>
+    `Rechazada por ${request.decidedBy ?? "el responsable"}${reason(
+      request.decisionNote,
+    )}`,
+  issued: (request, { at, reason, partialReturnSuffix }) =>
+    `Material entregado${at(request.issuedAt)}${reason(
+      request.issueNote,
+    )}${partialReturnSuffix}`,
+  onHold: (request, { at, reason }) =>
+    `En espera${at(request.holdSinceAt)}${reason(request.holdNote)}`,
+  returned: (request, { at, reason }) =>
+    `Material devuelto${at(request.returnedAt)}${reason(request.returnNote)}`,
+  cancelled: (request, { at, reason }) =>
+    `Cancelada${at(request.cancelledAt)}${reason(request.cancelNote)}`,
+  pendingSupplierQuote: (request, { at, reason }) =>
+    `Presupuesto externo en curso${at(request.quoteRequestedAt)}${reason(
+      request.decisionNote,
+    )}`,
+};
+
 export function decisionLine(request: RequestDoc): string {
   const reason = (value: string | undefined) =>
     value && !richDocIsEmpty(value) ? ` · ${richDocToPlainText(value)}` : "";
@@ -75,52 +111,25 @@ export function decisionLine(request: RequestDoc): string {
       ? ` · Devolución parcial${at(request.returnedAt)}${reason(request.returnNote)}`
       : "";
 
-  switch (request.status) {
-    case "approved":
-      return `Aprobada por ${request.decidedBy ?? "el responsable"}${at(
-        request.decidedAt,
-      )}${reason(request.decisionNote)}${partialReturnSuffix}`;
-    case "rejected":
-      return `Rechazada por ${request.decidedBy ?? "el responsable"}${reason(
-        request.decisionNote,
-      )}`;
-    case "issued":
-      return `Material entregado${at(request.issuedAt)}${reason(
-        request.issueNote,
-      )}${partialReturnSuffix}`;
-    case "onHold":
-      return `En espera${at(request.holdSinceAt)}${reason(request.holdNote)}`;
-    case "returned":
-      return `Material devuelto${at(request.returnedAt)}${reason(
-        request.returnNote,
-      )}`;
-    case "cancelled":
-      return `Cancelada${at(request.cancelledAt)}${reason(request.cancelNote)}`;
-    case "pendingSupplierQuote":
-      return `Presupuesto externo en curso${at(request.quoteRequestedAt)}${reason(
-        request.decisionNote,
-      )}`;
-    default:
-      return "";
-  }
+  const builder = DECISION_LINE_BUILDERS[request.status];
+  return builder ? builder(request, { reason, at, partialReturnSuffix }) : "";
 }
+
+const STEP_REASON_SELECTORS: Partial<
+  Record<RequestDoc["status"], (request: RequestDoc) => string | undefined>
+> = {
+  issued: (request) => request.issueNote,
+  onHold: (request) => request.holdNote,
+  returned: (request) => request.returnNote,
+  cancelled: (request) => request.cancelNote,
+};
 
 /**
  * El motivo del último paso tal cual, sin el resto de la frase.
  */
 export function stepReason(request: RequestDoc): string {
-  switch (request.status) {
-    case "issued":
-      return richDocToPlainText(request.issueNote);
-    case "onHold":
-      return richDocToPlainText(request.holdNote);
-    case "returned":
-      return richDocToPlainText(request.returnNote);
-    case "cancelled":
-      return richDocToPlainText(request.cancelNote);
-    default:
-      return "";
-  }
+  const selector = STEP_REASON_SELECTORS[request.status];
+  return selector ? richDocToPlainText(selector(request)) : "";
 }
 
 export function attachmentCounts(request: RequestDoc) {
