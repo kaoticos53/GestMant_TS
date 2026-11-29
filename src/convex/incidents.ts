@@ -36,6 +36,7 @@ import { normalizePublicCode } from "../lib/publicCode";
 import { richDocToPlainText, richDocToStore } from "../lib/richDoc";
 import {
   INCIDENT_PRIORITY_META,
+  formatDate,
   normalizeIncidentReference,
 } from "../lib/workshop";
 import {
@@ -1282,16 +1283,8 @@ async function createHistorySheet(
     .filter((q) => q.eq(q.field("deletedAt"), undefined))
     .first();
 
-  const reported = new Date(incident.reportedAt).toLocaleDateString("es-ES", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-  const closed = new Date(args.closedAt).toLocaleDateString("es-ES", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const reported = formatDate(incident.reportedAt);
+  const closed = formatDate(args.closedAt);
   const lines = [
     `Incidencia ${incident.reference}: notificada por ${incident.reporterName}${incident.reporterRole ? ` (${incident.reporterRole})` : ""
     } el ${reported}${incident.location ? ` en ${incident.location}` : ""}.`,

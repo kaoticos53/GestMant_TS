@@ -8,6 +8,7 @@ import {
   encodeBackupFile,
   type BackupFile,
   type BackupTableName,
+  type StorageIdResolver,
   type WorkshopBackupPayload,
 } from "../../lib/backup";
 import { internal } from "../_generated/api";
@@ -17,6 +18,13 @@ import type { ActionCtx } from "../_generated/server";
 export const BACKUP_CHUNK_SIZE = 40;
 
 export type InsertedPairs = Array<{ oldId: string; newId: string }>;
+
+export type { StorageIdResolver };
+
+export const EMPTY_STORAGE_ID_RESOLVER: StorageIdResolver = new Map<
+  string,
+  string
+>();
 
 export type BatchArgs = {
   userId: Id<"users">;
@@ -61,7 +69,7 @@ export function readBatch(args: {
 export async function walkChunks(
   userId: Id<"users">,
   tables: WorkshopBackupPayload["tables"],
-  storageIdMap: ReadonlyMap<string, string>,
+  storageIdMap: StorageIdResolver,
   run: (args: BatchArgs) => Promise<InsertedPairs>,
   onChunk?: (progress: {
     written: number;

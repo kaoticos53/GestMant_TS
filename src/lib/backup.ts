@@ -201,9 +201,15 @@ export function collectBackupStorageIds(
   return [...found].sort();
 }
 
+export interface StorageIdResolver extends Iterable<[string, string]> {
+  readonly size: number;
+  get(oldStorageId: string): string | undefined;
+  entries(): IterableIterator<[string, string]>;
+}
+
 function remapStorageString(
   value: string,
-  map: ReadonlyMap<string, string>,
+  map: StorageIdResolver,
 ): string {
   let next = value;
   for (const [oldId, newId] of map) {
@@ -220,7 +226,7 @@ function remapStorageString(
  */
 export function remapStorageReferences(
   value: unknown,
-  map: ReadonlyMap<string, string>,
+  map: StorageIdResolver,
 ): unknown {
   if (map.size === 0) return value;
   if (typeof value === "string") return remapStorageString(value, map);
@@ -621,7 +627,7 @@ export function remapBackupDocument(
   table: BackupTableName,
   doc: Record<string, unknown>,
   idMap: ReadonlyMap<string, string>,
-  storageIdMap: ReadonlyMap<string, string> = new Map(),
+  storageIdMap: StorageIdResolver = new Map(),
 ): Record<string, unknown> {
   const clone: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(doc)) {

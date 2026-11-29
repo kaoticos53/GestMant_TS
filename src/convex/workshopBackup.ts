@@ -15,6 +15,7 @@ import {
   type WorkshopBackupPayload,
 } from "../lib/backup";
 import {
+  EMPTY_STORAGE_ID_RESOLVER,
   collectBackupFiles,
   discardStoredFiles,
   readBatch,
@@ -23,6 +24,7 @@ import {
   walkChunks,
   type BatchArgs,
   type InsertedPairs,
+  type StorageIdResolver,
 } from "./_backup/restoreHelpers";
 import {
   UnusableSnapshotError,
@@ -198,7 +200,7 @@ async function insertBackupRows(
   table: BackupTableName,
   rows: Array<Record<string, unknown>>,
   idMap: Map<string, string>,
-  storageIdMap: Map<string, string> = new Map(),
+  storageIdMap: StorageIdResolver = EMPTY_STORAGE_ID_RESOLVER,
 ): Promise<InsertedPairs> {
   const createdPairs: InsertedPairs = [];
 
@@ -951,7 +953,7 @@ async function walkBackup(
   userId: Id<"users">,
   tables: WorkshopBackupPayload["tables"],
   mode: "check" | "restore",
-  storageIdMap: ReadonlyMap<string, string> = new Map(),
+  storageIdMap: StorageIdResolver = EMPTY_STORAGE_ID_RESOLVER,
   onChunk?: (progress: {
     written: number;
     table: BackupTableName;
