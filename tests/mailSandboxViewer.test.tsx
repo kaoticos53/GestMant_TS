@@ -119,7 +119,9 @@ describe("MailSandboxViewer", () => {
       viewBtn?.click();
       await settle();
     });
-    expect(container.querySelector("iframe[sandbox='']")).not.toBeNull();
+    const iframe = container.querySelector("iframe[sandbox]");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-scripts");
     expect(document.body.textContent).toContain("archivo@taller.es");
 
     const textTabBtn = Array.from(container.querySelectorAll("button")).find(

@@ -1168,7 +1168,7 @@ export const syncWorkshopEntity = internalMutation({
       .first();
 
     const draft = await buildWorkshopDraft(ctx, args.module, args.entityId);
-    if (!draft) {
+    if (!draft || typeof draft.reference !== "string" || !draft.reference) {
       if (existing) {
         await ctx.db.delete(existing._id);
       }

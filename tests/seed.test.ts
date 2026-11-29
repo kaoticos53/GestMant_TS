@@ -1,6 +1,6 @@
 import { backend } from "./backend";
 import { ConvexError } from "convex/values";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "../src/convex/_generated/api";
 import { DEFAULT_GRANTS } from "../src/lib/permissions";
 import { SAMPLE_PHOTOS, samplePhotoBytes } from "../src/lib/samplePhotos";
@@ -1013,11 +1013,24 @@ describe("los manuales de la muestra", () => {
     SAMPLE_MANUALS.filter((manual) => manual.file).length +
     SAMPLE_MANUALS.filter((manual) => manual.previousFileName).length;
 
+  const seedDataAndDrain = async (
+    t: Awaited<ReturnType<typeof taller>>["t"],
+    manager: Awaited<ReturnType<typeof taller>>["manager"],
+  ) => {
+    vi.useFakeTimers();
+    try {
+      await manager.mutation(api.seed.seedDemoData, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
   test("la acción carga los manuales y sus PDF en el almacén", async () => {
     const { t, manager, managerId } = await taller();
     // Como en el panel: primero la muestra —que es la que deja el inventario— y
     // después los manuales, que se asignan a esos equipos.
-    await manager.mutation(api.seed.seedDemoData, {});
+    await seedDataAndDrain(t, manager);
     expect(await manager.action(api.seed.seedDemoManuals, {})).toEqual({
       inserted: SAMPLE_MANUALS.length,
       total: SAMPLE_MANUALS.length,
@@ -1080,8 +1093,8 @@ describe("los manuales de la muestra", () => {
   });
 
   test("todos los equipos de la muestra tienen su expediente", async () => {
-    const { manager } = await taller();
-    await manager.mutation(api.seed.seedDemoData, {});
+    const { t, manager } = await taller();
+    await seedDataAndDrain(t, manager);
     await manager.action(api.seed.seedDemoManuals, {});
 
     const manuals = await manager.query(api.manuals.list, {});
@@ -1119,8 +1132,8 @@ describe("los manuales de la muestra", () => {
   });
 
   test("ningún manual de la muestra se queda sin colgar de una ficha", async () => {
-    const { manager } = await taller();
-    await manager.mutation(api.seed.seedDemoData, {});
+    const { t, manager } = await taller();
+    await seedDataAndDrain(t, manager);
     await manager.action(api.seed.seedDemoManuals, {});
 
     const manuals = await manager.query(api.manuals.list, {});
