@@ -55,6 +55,23 @@ export const TAB_ACCESS_POLICY = {
   permissions: { kind: "admin" },
 } as const satisfies Record<NavId, TabAccessRule>;
 
+type TabRuleEvaluatorMap = {
+  [K in TabAccessRule["kind"]]: (
+    rule: Extract<TabAccessRule, { kind: K }>,
+    context: TabAccessContext,
+  ) => boolean;
+};
+
+const TAB_RULE_EVALUATORS: TabRuleEvaluatorMap = {
+  open: () => true,
+  flag: (rule, { canSeePurchasing }) =>
+    rule.flag === "canSeePurchasing" ? canSeePurchasing : false,
+  capability: (rule, { can, isGuest }) =>
+    rule.staffOnly && isGuest ? false : can(rule.capability),
+  staff: (_rule, { isGuest }) => !isGuest,
+  admin: (_rule, { adminOk }) => adminOk,
+};
+
 /**
  * Determina si la pestaña solicitada tiene autorización según los permisos y rol del usuario.
  */
@@ -63,22 +80,8 @@ export function canAccessDashboardTab(
   context: TabAccessContext,
 ): boolean {
   const rule: TabAccessRule = TAB_ACCESS_POLICY[tab];
-  const { can, canSeePurchasing, adminOk, isGuest } = context;
-
-  switch (rule.kind) {
-    case "open":
-      return true;
-    case "flag":
-      return rule.flag === "canSeePurchasing" ? canSeePurchasing : false;
-    case "capability":
-      if (rule.staffOnly && isGuest) return false;
-      return can(rule.capability);
-    case "staff":
-      return !isGuest;
-    case "admin":
-      return adminOk;
-    default:
-      // Una regla nueva sin resolver aquí no abre nada: es el lado seguro.
-      return false;
-  }
+  const evaluator = TAB_RULE_EVALUATORS[rule.kind] as
+    | ((r: TabAccessRule, ctx: TabAccessContext) => boolean)
+    | undefined;
+  return evaluator ? evaluator(rule, context) : false;
 }

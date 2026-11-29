@@ -29,26 +29,30 @@ export interface ManualFilterCriteria {
   currentUserId?: string | null;
 }
 
+const MANUAL_KIND_MATCHERS: Record<
+  Exclude<ManualKindFilter, "all">,
+  (
+    manual: Pick<ManualDoc, "kind" | "authorId">,
+    currentUserId: string | null | undefined,
+  ) => boolean
+> = {
+  file: (manual) => manual.kind === "file",
+  note: (manual) => manual.kind === "note",
+  mine: (manual, currentUserId) =>
+    manual.kind === "note" &&
+    Boolean(currentUserId) &&
+    manual.authorId === currentUserId,
+};
+
 /** ¿El manual pasa el filtro de clase de documento? */
 export function matchesManualKind(
   manual: Pick<ManualDoc, "kind" | "authorId">,
   kind: ManualKindFilter | undefined,
   currentUserId: string | null | undefined,
 ): boolean {
-  switch (kind) {
-    case "file":
-      return manual.kind === "file";
-    case "note":
-      return manual.kind === "note";
-    case "mine":
-      return (
-        manual.kind === "note" &&
-        Boolean(currentUserId) &&
-        manual.authorId === currentUserId
-      );
-    default:
-      return true;
-  }
+  if (!kind || kind === "all") return true;
+  const matcher = MANUAL_KIND_MATCHERS[kind];
+  return matcher ? matcher(manual, currentUserId) : true;
 }
 
 /**
