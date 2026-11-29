@@ -6,27 +6,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
-import {
-  AI_TOOL_MODULE_LABELS,
-  ALL_AI_TOOL_MODULES,
-  type AiToolModule,
-} from "@/lib/ai";
-import { useState } from "react";
 import { useQuery } from "convex/react";
-import {
-  CheckCircle2,
-  Loader2,
-  ShieldCheck,
-  Sparkles,
-  XCircle,
-} from "lucide-react";
+import { CheckCircle2, Loader2, Sparkles, XCircle } from "lucide-react";
 import { AiCredentialsSection } from "./ai/components/AiCredentialsSection";
+import { AiEmbeddingsSection } from "./ai/components/AiEmbeddingsSection";
+import { AiGovernanceSection } from "./ai/components/AiGovernanceSection";
 import { useAiSettingsForm } from "./ai/hooks/useAiSettingsForm";
 
 const ROLE_OPTIONS: Array<{ key: string; label: string }> = [
@@ -50,7 +38,6 @@ export function AiSettingsCard() {
     handleTestEmbedding,
   } = useAiSettingsForm(settings);
   useUnsavedChangesGuard(dirty);
-  const [rateLimitInput, setRateLimitInput] = useState<string | null>(null);
 
   if (settings === undefined) {
     return (
@@ -70,24 +57,6 @@ export function AiSettingsCard() {
     Array.isArray(liveRoles) && liveRoles.length > 0
       ? liveRoles.map((r) => ({ key: r.key, label: r.label }))
       : ROLE_OPTIONS;
-
-  const toggleRole = (roleKey: string, checked: boolean) => {
-    setFormData((prev) => {
-      const next = checked
-        ? [...new Set([...prev.allowedRoles, roleKey])]
-        : prev.allowedRoles.filter((r) => r !== roleKey);
-      return { ...prev, allowedRoles: next };
-    });
-  };
-
-  const toggleModule = (mod: AiToolModule, checked: boolean) => {
-    setFormData((prev) => {
-      const next = checked
-        ? [...new Set([...prev.enabledModules, mod])]
-        : prev.enabledModules.filter((m) => m !== mod);
-      return { ...prev, enabledModules: next };
-    });
-  };
 
   return (
     <Card>
@@ -127,331 +96,24 @@ export function AiSettingsCard() {
           setFormData={setFormData}
         />
 
-        <div className="space-y-4 rounded-lg border p-4">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <ShieldCheck className="size-4 text-primary" />
-            <span>Capacidades, cuota y permisos de acceso</span>
-          </div>
+        <AiGovernanceSection
+          formData={formData}
+          roleOptions={roleOptions}
+          setFormData={setFormData}
+        />
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox
-                checked={formData.tasks.labelScanner}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    tasks: { ...prev.tasks, labelScanner: checked === true },
-                  }))
-                }
-              />
-              Escáner de etiquetas
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox
-                checked={formData.tasks.incidentQa}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    tasks: { ...prev.tasks, incidentQa: checked === true },
-                  }))
-                }
-              />
-              Asistente de incidencias
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox
-                checked={formData.tasks.workshopChat}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    tasks: { ...prev.tasks, workshopChat: checked === true },
-                  }))
-                }
-              />
-              Chat global del taller
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox
-                checked={formData.tasks.mailTriage !== false}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    tasks: { ...prev.tasks, mailTriage: checked === true },
-                  }))
-                }
-              />
-              Autoetiquetado de correo
-            </label>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="ai-rate-limit">
-                Límite de consultas por usuario / hora
-              </Label>
-              <Input
-                id="ai-rate-limit"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={500}
-                value={rateLimitInput ?? String(formData.rateLimitPerHour)}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setRateLimitInput(raw);
-                  const parsed = Number.parseInt(raw, 10);
-                  if (
-                    raw.trim() !== "" &&
-                    Number.isFinite(parsed) &&
-                    parsed >= 1 &&
-                    parsed <= 500
-                  ) {
-                    setFormData((prev) => ({
-                      ...prev,
-                      rateLimitPerHour: parsed,
-                    }));
-                  }
-                }}
-                onBlur={() => {
-                  const raw = rateLimitInput ?? String(formData.rateLimitPerHour);
-                  const parsed = Number.parseInt(raw, 10);
-                  const clamped =
-                    raw.trim() !== "" && Number.isFinite(parsed)
-                      ? Math.min(500, Math.max(1, parsed))
-                      : 40;
-                  setFormData((prev) => ({
-                    ...prev,
-                    rateLimitPerHour: clamped,
-                  }));
-                  setRateLimitInput(null);
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ai-monthly-budget">
-                Presupuesto mensual de tokens (0 = sin límite)
-              </Label>
-              <Input
-                id="ai-monthly-budget"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={10000}
-                value={String(formData.monthlyTokenBudget)}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  setFormData((prev) => ({
-                    ...prev,
-                    monthlyTokenBudget:
-                      Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
-                  }));
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>Roles con acceso a la IA (vacío = todos activos)</Label>
-              <div className="flex flex-wrap gap-3 pt-1">
-                {roleOptions.map((role) => (
-                  <label
-                    key={role.key}
-                    className="flex items-center gap-1.5 text-xs"
-                  >
-                    <Checkbox
-                      checked={formData.allowedRoles.includes(role.key)}
-                      onCheckedChange={(checked) =>
-                        toggleRole(role.key, checked === true)
-                      }
-                    />
-                    {role.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>
-              Módulos consultables por las herramientas del asistente (siempre
-              filtrados además por el permiso real del usuario)
-            </Label>
-            <div className="grid gap-2 pt-1 sm:grid-cols-2 lg:grid-cols-3">
-              {ALL_AI_TOOL_MODULES.map((mod) => (
-                <label
-                  key={mod}
-                  className="flex items-center gap-2 text-xs text-muted-foreground"
-                >
-                  <Checkbox
-                    checked={formData.enabledModules.includes(mod)}
-                    onCheckedChange={(checked) =>
-                      toggleModule(mod, checked === true)
-                    }
-                  />
-                  {AI_TOOL_MODULE_LABELS[mod]}
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-4 rounded-lg border p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-medium">
-                Búsqueda semántica / Embeddings (Cloudflare Workers AI u OpenAI/Ollama)
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Mejora la búsqueda de incidencias, equipos y correos por significado
-                combinando vectores de 1024 dimensiones con búsqueda léxica.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="ai-embedding-enabled"
-                checked={formData.embeddingEnabled}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    embeddingEnabled: checked,
-                  }))
-                }
-              />
-              <Label
-                htmlFor="ai-embedding-enabled"
-                className="text-xs font-medium"
-              >
-                {formData.embeddingEnabled ? "Activos" : "Desactivados"}
-              </Label>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="ai-embedding-base-url">
-                URL base de embeddings
-              </Label>
-              <Input
-                id="ai-embedding-base-url"
-                type="url"
-                value={formData.embeddingBaseUrl}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    embeddingBaseUrl: e.target.value,
-                  }))
-                }
-                placeholder="https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                En Cloudflare Workers AI sustituye{" "}
-                <code>&lt;ACCOUNT_ID&gt;</code> por tu ID de cuenta. También
-                admite Ollama o cualquier endpoint compatible con{" "}
-                <code>/embeddings</code>.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ai-embedding-model">Modelo de embeddings</Label>
-              <Input
-                id="ai-embedding-model"
-                value={formData.embeddingModel}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    embeddingModel: e.target.value,
-                  }))
-                }
-                placeholder="@cf/baai/bge-m3"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Recomendado para español: <code>@cf/baai/bge-m3</code> (1024
-                dimensiones).
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ai-embedding-api-key">
-                Token / API Key de embeddings{" "}
-                {settings.embeddingKeyHint
-                  ? `(${settings.embeddingKeyHint})`
-                  : ""}
-              </Label>
-              <Input
-                id="ai-embedding-api-key"
-                type="password"
-                autoComplete="off"
-                placeholder={
-                  settings.hasEmbeddingKey
-                    ? "Dejar vacío para conservar el token actual"
-                    : "Token API de Cloudflare Workers AI"
-                }
-                value={formData.embeddingApiKey}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    embeddingApiKey: e.target.value,
-                    clearEmbeddingApiKey: false,
-                  }))
-                }
-              />
-              {settings.hasEmbeddingKey && (
-                <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Checkbox
-                    checked={formData.clearEmbeddingApiKey}
-                    onCheckedChange={(checked) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        clearEmbeddingApiKey: checked === true,
-                        embeddingApiKey:
-                          checked === true ? "" : prev.embeddingApiKey,
-                      }))
-                    }
-                  />
-                  Eliminar token de embeddings guardado
-                </label>
-              )}
-            </div>
-          </div>
-
-          {settings.lastEmbeddingTestAt !== null &&
-            settings.lastEmbeddingTestAt !== undefined && (
-              <div className="flex items-start gap-2 rounded-lg border bg-muted/20 p-2.5 text-xs">
-                {settings.lastEmbeddingTestOk ? (
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-                )}
-                <div className="space-y-0.5">
-                  <p className="font-medium">
-                    {settings.lastEmbeddingTestOk
-                      ? "Última prueba de embeddings correcta"
-                      : "Última prueba de embeddings fallida"}
-                  </p>
-                  {settings.lastEmbeddingTestError && (
-                    <p className="text-destructive">
-                      {settings.lastEmbeddingTestError}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={testingEmbedding || saving || testing}
-              onClick={() => void handleTestEmbedding()}
-            >
-              {testingEmbedding && (
-                <Loader2 className="mr-2 size-3.5 animate-spin" />
-              )}
-              Probar embeddings
-            </Button>
-          </div>
-        </div>
+        <AiEmbeddingsSection
+          formData={formData}
+          hasEmbeddingKey={Boolean(settings.hasEmbeddingKey)}
+          embeddingKeyHint={settings.embeddingKeyHint}
+          lastEmbeddingTestAt={settings.lastEmbeddingTestAt}
+          lastEmbeddingTestOk={settings.lastEmbeddingTestOk}
+          lastEmbeddingTestError={settings.lastEmbeddingTestError}
+          testingEmbedding={testingEmbedding}
+          disabled={testingEmbedding || saving || testing}
+          setFormData={setFormData}
+          onTestEmbedding={() => void handleTestEmbedding()}
+        />
 
         {settings.lastTestAt !== null && (
           <div className="flex items-start gap-2 rounded-lg border p-3 text-xs">
