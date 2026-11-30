@@ -24,6 +24,7 @@ import { MobileBottomNav } from "./dashboard/components/MobileBottomNav";
 import { AbilityProvider } from "@/components/AbilityProvider";
 import { BackgroundJobsToastBridge } from "@/components/jobs/BackgroundJobsToastBridge";
 import { useRightSheetWidth } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 import { DashboardSidebar } from "./dashboard/components/DashboardSidebar";
 import { DashboardStats } from "./dashboard/components/DashboardStats";
 import { PageHeader } from "./dashboard/components/PageHeader";
@@ -299,7 +300,12 @@ export default function Dashboard() {
         openRecord={openAiRecord}
         showDebugTools={adminOk}
       >
-        <div className="flex min-h-screen flex-col overflow-x-clip bg-background lg:flex-row">
+        <div
+          className={cn(
+            "flex min-h-screen flex-col overflow-x-clip bg-background lg:flex-row",
+            activeTab === "mailbox" && "lg:h-dvh lg:overflow-hidden",
+          )}
+        >
         <a
           href="#contenido"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -331,7 +337,7 @@ export default function Dashboard() {
         />
 
         <div
-          className="flex min-w-0 flex-1 flex-col transition-[padding] duration-300 ease-in-out"
+          className="flex min-h-0 min-w-0 flex-1 flex-col transition-[padding] duration-300 ease-in-out"
           style={
             rightSheetWidth > 0 ? { paddingRight: rightSheetWidth } : undefined
           }
@@ -360,7 +366,12 @@ export default function Dashboard() {
           <main
             id="contenido"
             tabIndex={-1}
-            className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pb-20 pt-4 sm:px-6 sm:pt-5 lg:pb-1"
+            className={cn(
+              "mx-auto w-full min-w-0 flex-1 px-4 pb-20 pt-4 sm:px-6 sm:pt-5 lg:pb-1",
+              activeTab === "mailbox"
+                ? "flex min-h-0 max-w-none flex-col pb-4 lg:pb-4"
+                : "max-w-[1600px]",
+            )}
           >
             <PageHeader
               title={heading.title}
@@ -389,7 +400,12 @@ export default function Dashboard() {
               stats={stats}
             />
 
-            <section className="mt-2">
+            <section
+              className={cn(
+                "mt-2",
+                activeTab === "mailbox" && "flex min-h-0 flex-1 flex-col",
+              )}
+            >
               <DashboardContent
                 navigation={navigation}
                 isGuest={isGuest}
