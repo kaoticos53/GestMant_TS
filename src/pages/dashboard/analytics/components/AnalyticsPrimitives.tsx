@@ -206,31 +206,62 @@ export function StaleWorkCard({
           </p>
         ) : (
           <ul className="divide-y">
-            {items.map((item) => (
-              <li
-                key={item.id}
-                className="flex items-center justify-between gap-3 py-2.5 text-sm"
-              >
-                <div className="min-w-0 flex-1">
-                  <DetailTitleButton
-                    onClick={() =>
-                      onOpenIncident
-                        ? onOpenIncident(item.id as Id<"incidents">)
-                        : onOpenIncidents()
-                    }
-                  >
-                    {item.reference} · {item.equipmentLabel}
-                  </DetailTitleButton>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {item.statusLabel}
-                    {item.assigneeName ? ` · ${item.assigneeName}` : ""}
-                  </p>
-                </div>
-                <Badge variant="destructive" className="shrink-0 tabular-nums">
-                  {item.days} d sin nota
-                </Badge>
-              </li>
-            ))}
+            {items.map((item) => {
+              const extraEq = [
+                item.serialNumber ? `S/N ${item.serialNumber}` : null,
+                item.location ?? null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const showPriority =
+                item.priority === "urgent" || item.priority === "high";
+              return (
+                <li
+                  key={item.id}
+                  className="flex items-start justify-between gap-3 py-2.5 text-sm"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <DetailTitleButton
+                      onClick={() =>
+                        onOpenIncident
+                          ? onOpenIncident(item.id as Id<"incidents">)
+                          : onOpenIncidents()
+                      }
+                    >
+                      {item.reference} · {item.equipmentLabel}
+                      {extraEq ? ` (${extraEq})` : ""}
+                    </DetailTitleButton>
+                    {item.descriptionPreview && (
+                      <p className="line-clamp-1 text-xs text-foreground/80">
+                        {item.descriptionPreview}
+                      </p>
+                    )}
+                    <p className="truncate text-xs text-muted-foreground">
+                      {item.statusLabel}
+                      {item.assigneeName ? ` · ${item.assigneeName}` : ""}
+                      {item.reporterName ? ` · Reportó ${item.reporterName}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+                    {showPriority && item.priorityLabel && (
+                      <Badge
+                        variant="outline"
+                        className={
+                          item.priority === "urgent"
+                            ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300"
+                            : "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300"
+                        }
+                      >
+                        {item.priorityLabel}
+                      </Badge>
+                    )}
+                    <Badge variant="destructive" className="tabular-nums">
+                      {item.days} d sin nota
+                    </Badge>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </CardContent>

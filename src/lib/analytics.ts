@@ -2,6 +2,7 @@ import { DAY_MS } from "./constants";
 import { isClosedIncident } from "./incidentFlow";
 import { STOCK_MOVEMENT_META, type StockMovementKind } from "./movements";
 import { isRequestInMotion } from "./requestFlow";
+import { richDocToPlainText } from "./richDoc";
 import {
   readStorageString,
   safeBrowserStorage,
@@ -69,6 +70,10 @@ export interface AnalyticsIncidentInput {
   closedAt?: number;
   model?: string;
   equipmentKind?: string;
+  serialNumber?: string;
+  location?: string;
+  reporterName?: string;
+  description?: string;
   assigneeId?: string;
   assigneeName?: string;
   workshopAssigneeId?: string;
@@ -227,6 +232,12 @@ export interface WorkshopAnalyticsResult {
     id: string;
     reference: string;
     equipmentLabel: string;
+    serialNumber?: string;
+    location?: string;
+    reporterName?: string;
+    descriptionPreview?: string;
+    priority?: IncidentPriority;
+    priorityLabel?: string;
     status: string;
     statusLabel: string;
     assigneeName?: string;
@@ -487,10 +498,24 @@ function analyzeIncidentsMetrics({
       );
       if (staleDays !== null) {
         if (mine) myStaleCount += 1;
+        const rawDesc = inc.description
+          ? richDocToPlainText(inc.description).replace(/\s+/g, " ").trim()
+          : "";
+        const descriptionPreview = rawDesc
+          ? rawDesc.length > 110
+            ? `${rawDesc.slice(0, 109)}…`
+            : rawDesc
+          : undefined;
         allStaleWork.push({
           id: inc.id,
           reference: inc.reference ?? "INC",
           equipmentLabel: eqLabel || "Incidencia sin equipo",
+          serialNumber: inc.serialNumber?.trim() || undefined,
+          location: inc.location?.trim() || undefined,
+          reporterName: inc.reporterName?.trim() || undefined,
+          descriptionPreview,
+          priority,
+          priorityLabel: INCIDENT_PRIORITY_META[priority].label,
           status: inc.status,
           statusLabel: incidentStatusLabel(inc.status),
           assigneeName: workerName || undefined,

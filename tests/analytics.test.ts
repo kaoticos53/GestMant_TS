@@ -342,6 +342,7 @@ describe("Analítica del taller (Dominio puro)", () => {
     expect(res.staleWork[0]).toMatchObject({
       reference: "INC-001",
       equipmentLabel: expect.any(String),
+      priorityLabel: expect.any(String),
       days: 5,
       isMine: true,
     });
