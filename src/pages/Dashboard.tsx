@@ -23,6 +23,7 @@ import { KeyboardShortcutsDialog } from "./dashboard/components/KeyboardShortcut
 import { MobileBottomNav } from "./dashboard/components/MobileBottomNav";
 import { AbilityProvider } from "@/components/AbilityProvider";
 import { BackgroundJobsToastBridge } from "@/components/jobs/BackgroundJobsToastBridge";
+import { useRightSheetWidth } from "@/components/ui/sheet";
 import { DashboardSidebar } from "./dashboard/components/DashboardSidebar";
 import { DashboardStats } from "./dashboard/components/DashboardStats";
 import { PageHeader } from "./dashboard/components/PageHeader";
@@ -88,6 +89,7 @@ export default function Dashboard() {
   const [aiTables, setAiTables] = useState<AiResultTable[] | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const rightSheetWidth = useRightSheetWidth();
 
   const quickActions = useMemo<QuickAction[]>(() => {
     const allowed = new Set(navItems.map((item) => item.id));
@@ -328,7 +330,12 @@ export default function Dashboard() {
           onSignOut={() => void handleSignOut()}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          className="flex min-w-0 flex-1 flex-col transition-[padding] duration-300 ease-in-out"
+          style={
+            rightSheetWidth > 0 ? { paddingRight: rightSheetWidth } : undefined
+          }
+        >
           <BackgroundJobsToastBridge />
           <DashboardHeader
             sidebarCollapsed={sidebarCollapsed}

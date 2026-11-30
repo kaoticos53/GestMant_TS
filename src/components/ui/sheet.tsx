@@ -5,8 +5,85 @@ import { XIcon } from "lucide-react"
 import { isToastInteraction } from "@/lib/toasts"
 import { cn } from "@/lib/utils"
 
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+const rightSheetWidths = new Map<string, number>()
+const rightSheetListeners = new Set<() => void>()
+let cachedMaxRightSheetWidth = 0
+
+function recomputeRightSheetWidth() {
+  let max = 0
+  for (const width of rightSheetWidths.values()) {
+    if (width > max) max = width
+  }
+  if (max !== cachedMaxRightSheetWidth) {
+    cachedMaxRightSheetWidth = max
+    for (const listener of rightSheetListeners) {
+      listener()
+    }
+  }
+}
+
+function subscribeRightSheetWidth(listener: () => void) {
+  rightSheetListeners.add(listener)
+  return () => {
+    rightSheetListeners.delete(listener)
+  }
+}
+
+function getRightSheetWidthSnapshot() {
+  return cachedMaxRightSheetWidth
+}
+
+/** Ancho en píxeles del panel derecho acoplado en escritorio (0 si no hay ninguno abierto). */
+export function useRightSheetWidth(): number {
+  return React.useSyncExternalStore(
+    subscribeRightSheetWidth,
+    getRightSheetWidthSnapshot,
+    () => 0,
+  )
+}
+
+function getIsDesktopLg(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false
+  }
+  return window.matchMedia("(min-width: 1024px)").matches
+}
+
+function useIsDesktopLg(): boolean {
+  const [isDesktop, setIsDesktop] = React.useState(getIsDesktopLg)
+
+  React.useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return
+    }
+    const mql = window.matchMedia("(min-width: 1024px)")
+    const onChange = () => setIsDesktop(mql.matches)
+    onChange()
+    mql.addEventListener("change", onChange)
+    return () => mql.removeEventListener("change", onChange)
+  }, [])
+
+  return isDesktop
+}
+
+function Sheet({
+  modal,
+  ...props
+}: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  const isDesktop = useIsDesktopLg()
+  return (
+    <SheetPrimitive.Root
+      data-slot="sheet"
+      modal={modal ?? !isDesktop}
+      {...props}
+    />
+  )
 }
 
 function SheetTrigger({
@@ -52,15 +129,51 @@ function SheetContent({
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
 }) {
+  const isDesktop = useIsDesktopLg()
+  const contentId = React.useId()
+  const contentRef = React.useRef<HTMLDivElement | null>(null)
+
+  React.useEffect(() => {
+    if (side !== "right" || !isDesktop) {
+      rightSheetWidths.delete(contentId)
+      recomputeRightSheetWidth()
+      return
+    }
+
+    const measure = () => {
+      const el = contentRef.current
+      if (!el) return
+      const width = Math.round(el.getBoundingClientRect().width)
+      if (width > 0) {
+        rightSheetWidths.set(contentId, width)
+        recomputeRightSheetWidth()
+      }
+    }
+
+    measure()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== "undefined" && contentRef.current) {
+      observer = new ResizeObserver(measure)
+      observer.observe(contentRef.current)
+    }
+
+    return () => {
+      observer?.disconnect()
+      rightSheetWidths.delete(contentId)
+      recomputeRightSheetWidth()
+    }
+  }, [contentId, isDesktop, side])
+
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={side === "right" ? "lg:hidden" : undefined} />
       <SheetPrimitive.Content
+        ref={contentRef}
         data-slot="sheet-content"
         className={cn(
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex max-w-full flex-col gap-4 overflow-x-hidden shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 [&>*]:min-w-0",
           side === "right" &&
-            "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-dvh w-full border-l sm:max-w-sm",
+            "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-dvh w-full border-l sm:max-w-sm lg:z-40",
           side === "left" &&
             "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-dvh w-full border-r sm:max-w-sm",
           side === "top" &&
@@ -69,10 +182,10 @@ function SheetContent({
             "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
           className
         )}
-        // Pulsar un aviso no es pulsar fuera de la ficha: así el «Deshacer» de
-        // un aviso no se lleva por delante la ficha que lo abrió.
+        // Pulsar un aviso no es pulsar fuera de la ficha; y en escritorio (split-view)
+        // mantenemos abierto el panel derecho mientras se interactúa con la lista izquierda.
         onInteractOutside={(event) => {
-          if (isToastInteraction(event)) {
+          if (isToastInteraction(event) || (side === "right" && isDesktop)) {
             event.preventDefault()
             return
           }
