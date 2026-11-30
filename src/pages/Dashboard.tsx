@@ -302,8 +302,10 @@ export default function Dashboard() {
       >
         <div
           className={cn(
-            "flex min-h-screen flex-col overflow-x-clip bg-background lg:flex-row",
-            activeTab === "mailbox" && "lg:h-dvh lg:overflow-hidden",
+            "flex flex-col overflow-x-clip bg-background lg:flex-row",
+            activeTab === "mailbox"
+              ? "min-h-dvh lg:h-dvh lg:min-h-0 lg:overflow-hidden"
+              : "min-h-screen",
           )}
         >
         <a
