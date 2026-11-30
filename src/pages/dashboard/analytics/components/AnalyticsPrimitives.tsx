@@ -219,7 +219,7 @@ export function StaleWorkCard({
                         : onOpenIncidents()
                     }
                   >
-                    {item.reference}
+                    {item.reference} · {item.equipmentLabel}
                   </DetailTitleButton>
                   <p className="truncate text-xs text-muted-foreground">
                     {item.statusLabel}

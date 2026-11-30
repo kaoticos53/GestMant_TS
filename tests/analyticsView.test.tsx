@@ -130,6 +130,7 @@ const ADMIN_ANALYTICS: WorkshopAnalyticsResult = {
     {
       id: "inc-2",
       reference: "INC-0008",
+      equipmentLabel: "Cámara PXW-Z280",
       status: "workshop",
       statusLabel: "En taller",
       assigneeName: "Teo Técnico",

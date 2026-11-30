@@ -226,6 +226,7 @@ export interface WorkshopAnalyticsResult {
   staleWork: Array<{
     id: string;
     reference: string;
+    equipmentLabel: string;
     status: string;
     statusLabel: string;
     assigneeName?: string;
@@ -489,6 +490,7 @@ function analyzeIncidentsMetrics({
         allStaleWork.push({
           id: inc.id,
           reference: inc.reference ?? "INC",
+          equipmentLabel: eqLabel || "Incidencia sin equipo",
           status: inc.status,
           statusLabel: incidentStatusLabel(inc.status),
           assigneeName: workerName || undefined,
