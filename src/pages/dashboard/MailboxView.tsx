@@ -104,7 +104,7 @@ export function MailboxView({
   }
 
   return (
-    <div className="flex min-h-[32rem] flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm lg:min-h-0 lg:flex-row">
+    <div className="flex min-h-[32rem] flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm lg:h-[calc(100dvh_-_17rem)] lg:max-h-[calc(100dvh_-_11rem)] lg:min-h-[24rem] lg:flex-row">
       <MailboxSidebar
         account={account}
         folders={folders}
@@ -127,7 +127,7 @@ export function MailboxView({
           defaultSize={52}
           minSize={30}
           className={cn(
-            "min-w-0 flex-col",
+            "min-w-0 flex-col overflow-hidden",
             mobilePane === "messages" ? "flex" : "hidden lg:flex",
           )}
         >
@@ -229,7 +229,7 @@ export function MailboxView({
           defaultSize={48}
           minSize={28}
           className={cn(
-            "min-w-0 flex-col",
+            "min-w-0 flex-col overflow-hidden",
             mobilePane === "message" ? "flex" : "hidden lg:flex",
           )}
         >

@@ -62,7 +62,7 @@ export function MessageList({
       <ListArea
         resetKey={`${folderRemoteId}|${search}|${page}`}
         ref={attachArea}
-        maxHeightClass="min-h-0 flex-1 max-h-none"
+        maxHeightClass="min-h-0 flex-1 max-h-none overflow-x-hidden"
       >
         <div className="flex min-h-64 flex-col items-center justify-center px-6 py-12 text-center">
           <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
@@ -117,9 +117,9 @@ export function MessageList({
     <ListArea
       resetKey={`${folderRemoteId}|${search}|${page}`}
       ref={attachArea}
-      maxHeightClass="min-h-0 flex-1 max-h-none"
+      maxHeightClass="min-h-0 flex-1 max-h-none overflow-x-hidden"
     >
-      <ul className="divide-y divide-border/60">
+      <ul className="w-full min-w-0 divide-y divide-border/60 overflow-hidden">
         {virtual.active && virtual.paddingTop > 0 && (
           <li aria-hidden style={{ height: virtual.paddingTop }} />
         )}
@@ -206,7 +206,7 @@ export function MessageList({
                   )}
                 </div>
                 {header.snippet.trim() !== "" && (
-                  <p className="mt-0.5 line-clamp-1 text-xs leading-5 text-muted-foreground">
+                  <p className="mt-0.5 line-clamp-1 break-all text-xs leading-5 text-muted-foreground">
                     {header.snippet}
                   </p>
                 )}
