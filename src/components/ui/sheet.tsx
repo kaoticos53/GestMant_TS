@@ -131,19 +131,21 @@ function SheetContent({
 }) {
   const isDesktop = useIsDesktopLg()
   const contentId = React.useId()
-  const contentRef = React.useRef<HTMLDivElement | null>(null)
+  const [contentNode, setContentNode] = React.useState<HTMLDivElement | null>(
+    null,
+  )
 
   React.useEffect(() => {
-    if (side !== "right" || !isDesktop) {
+    if (side !== "right" || !isDesktop || !contentNode) {
       rightSheetWidths.delete(contentId)
       recomputeRightSheetWidth()
       return
     }
 
     const measure = () => {
-      const el = contentRef.current
-      if (!el) return
-      const width = Math.round(el.getBoundingClientRect().width)
+      const width = Math.round(
+        contentNode.offsetWidth || contentNode.getBoundingClientRect().width,
+      )
       if (width > 0) {
         rightSheetWidths.set(contentId, width)
         recomputeRightSheetWidth()
@@ -152,23 +154,25 @@ function SheetContent({
 
     measure()
     let observer: ResizeObserver | null = null
-    if (typeof ResizeObserver !== "undefined" && contentRef.current) {
+    if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(measure)
-      observer.observe(contentRef.current)
+      observer.observe(contentNode)
     }
+    window.addEventListener("resize", measure)
 
     return () => {
+      window.removeEventListener("resize", measure)
       observer?.disconnect()
       rightSheetWidths.delete(contentId)
       recomputeRightSheetWidth()
     }
-  }, [contentId, isDesktop, side])
+  }, [contentId, contentNode, isDesktop, side])
 
   return (
     <SheetPortal>
       <SheetOverlay className={side === "right" ? "lg:hidden" : undefined} />
       <SheetPrimitive.Content
-        ref={contentRef}
+        ref={setContentNode}
         data-slot="sheet-content"
         className={cn(
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex max-w-full flex-col gap-4 overflow-x-hidden shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 [&>*]:min-w-0",
