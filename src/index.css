@@ -259,6 +259,11 @@
   /* Abierto en grande, en su diálogo: el hueco de una pantalla, no el de una
    * ficha. Va aquí y no con una clase de Tailwind porque el hueco del editor
    * lo pone esta hoja, y estas reglas van por delante de las utilidades. */
+  input::placeholder,
+  textarea::placeholder {
+    color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+    opacity: 1;
+  }
   .rich-text.ProseMirror.rich-text-grande {
     min-height: 50vh;
   }
@@ -267,7 +272,7 @@
     float: left;
     height: 0;
     pointer-events: none;
-    color: var(--muted-foreground);
+    color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
   }
   .rich-text .ProseMirror-selectednode {
     outline: 2px solid var(--ring);
