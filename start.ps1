@@ -75,6 +75,72 @@ function Write-ErrorMessage($message) {
   Write-Host "`n  [ERROR] $message" -ForegroundColor Red
 }
 
+function Test-DockerReady {
+  $prevErr = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    docker info *> $null
+    return ($LASTEXITCODE -eq 0)
+  }
+  finally {
+    $ErrorActionPreference = $prevErr
+  }
+}
+
+function Find-DockerDesktopExe {
+  $candidates = @(
+    (Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "Docker\Docker\Docker Desktop.exe"),
+    (Join-Path $env:LocalAppData "Docker\Docker Desktop.exe")
+  )
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate)) {
+      return $candidate
+    }
+  }
+  return $null
+}
+
+function Start-DockerDesktopAndWait {
+  param([int]$TimeoutSeconds = 120)
+
+  $isProcessRunning = $null -ne (Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue)
+  if (-not $isProcessRunning) {
+    $dockerExe = Find-DockerDesktopExe
+    if ($dockerExe) {
+      Write-WarnMessage "Docker no está iniciado. Arrancando Docker Desktop..."
+      Start-Process -FilePath $dockerExe | Out-Null
+    }
+    else {
+      $dockerSvc = Get-Service -Name "com.docker.service" -ErrorAction SilentlyContinue
+      if ($dockerSvc -and $dockerSvc.Status -ne "Running") {
+        Write-WarnMessage "Arrancando el servicio de Docker..."
+        Start-Service -Name "com.docker.service"
+      }
+      else {
+        Write-ErrorMessage "Docker no está iniciado y no se encontró Docker Desktop para arrancarlo automáticamente."
+        return $false
+      }
+    }
+  }
+  else {
+    Write-WarnMessage "Docker Desktop está arrancando. Esperando a que el motor Docker esté listo..."
+  }
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-DockerReady) {
+      Write-Success "Motor Docker iniciado y accesible"
+      return $true
+    }
+    Start-Sleep -Seconds 2
+  }
+
+  Write-ErrorMessage "El motor Docker no respondió tras $TimeoutSeconds segundos."
+  Write-Host "  Comprueba Docker Desktop manualmente y vuelve a ejecutar .\start.ps1." -ForegroundColor Yellow
+  return $false
+}
+
 Write-Step "Pulso Taller - Sistema de Gestión de Mantenimiento"
 Write-Host "Iniciando entorno local para Windows..." -ForegroundColor Gray
 
@@ -93,20 +159,20 @@ catch {
   exit 1
 }
 
-# 2. Comprobación de Docker
-try {
-  $dockerInfo = docker info 2>&1
-  if ($LASTEXITCODE -ne 0) {
-    Write-WarnMessage "Docker está instalado pero el demonio (Docker Desktop) parece no estar iniciado."
-    Write-Host "  Asegúrate de que Docker Desktop esté en ejecución antes de continuar." -ForegroundColor Yellow
-  }
-  else {
-    Write-Success "Motor Docker en ejecución y accesible"
-  }
-}
-catch {
+# 2. Comprobación y autoarranque de Docker
+$dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
+if (-not $dockerCmd) {
   Write-WarnMessage "No se detectó el comando 'docker'. Pulso Taller utiliza Docker para el backend local de Convex."
   Write-Host "  Puedes descargarlo desde https://www.docker.com/products/docker-desktop/" -ForegroundColor Yellow
+}
+elseif (Test-DockerReady) {
+  Write-Success "Motor Docker en ejecución y accesible"
+}
+elseif ($Check -or $Stop) {
+  Write-WarnMessage "Docker está instalado pero el demonio (Docker Desktop) parece no estar iniciado."
+}
+elseif (-not (Start-DockerDesktopAndWait)) {
+  exit 1
 }
 
 # 3. Construcción de argumentos para local-dev.mjs
