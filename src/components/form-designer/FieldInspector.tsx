@@ -1,4 +1,15 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Lock,
+  Maximize2,
+  Plus,
+  Trash2,
+  Unlock,
+} from "lucide-react";
 import {
   MAX_REPEATER_DEPTH,
   PATTERN_PRESETS,
@@ -26,9 +37,12 @@ import {
 import { createFormField, createScalarField, SCALAR_FIELD_TYPES } from "./helpers";
 
 export interface FieldInspectorProps {
-  field: FormFieldDefinition | null;
+  field: FormDataFieldDefinition | FormFieldDefinition | null;
   allFields: FormFieldDefinition[];
   onChange: (updated: FormFieldDefinition) => void;
+  publishedKeys?: Set<string>;
+  onEnterSubTable?: (repeaterId: string) => void;
+  depth?: number;
 }
 
 function OptionsEditor({
@@ -341,11 +355,21 @@ function RepeaterSubFieldsEditor({
   );
 }
 
-export function FieldInspector({ field, allFields, onChange }: FieldInspectorProps) {
+export function FieldInspector({
+  field,
+  allFields,
+  onChange,
+  publishedKeys,
+  onEnterSubTable,
+  depth = 0,
+}: FieldInspectorProps) {
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [keyUnlocked, setKeyUnlocked] = useState(false);
+
   if (!field) {
     return (
       <div className="h-full flex items-center justify-center text-center p-4 text-xs text-muted-foreground">
-        Selecciona un campo del lienzo para editar su etiqueta, clave JSON, validaciones y reglas.
+        Selecciona un campo del lienzo para editar su etiqueta, validaciones y reglas.
       </div>
     );
   }
@@ -373,6 +397,11 @@ export function FieldInspector({ field, allFields, onChange }: FieldInspectorPro
   }
 
   const otherDataFields = allFields.filter((f) => f.type !== "section" && f.id !== field.id);
+  const isPublishedKey = Boolean(publishedKeys?.has(field.key));
+  const isKeyLocked = isPublishedKey && !keyUnlocked;
+  const visibleParent = field.visibleWhen
+    ? otherDataFields.find((f) => f.key === field.visibleWhen?.fieldKey)
+    : undefined;
 
   return (
     <div className="space-y-3 text-xs">
@@ -381,24 +410,6 @@ export function FieldInspector({ field, allFields, onChange }: FieldInspectorPro
         <Input
           value={field.label}
           onChange={(e) => onChange({ ...field, label: e.target.value })}
-        />
-      </div>
-
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <Label className="text-xs">Clave JSON</Label>
-          <button
-            type="button"
-            className="text-[11px] text-primary hover:underline"
-            onClick={() => onChange({ ...field, key: slugifyFieldKey(field.label, field.key) })}
-          >
-            Generar desde etiqueta
-          </button>
-        </div>
-        <Input
-          className="font-mono text-xs"
-          value={field.key}
-          onChange={(e) => onChange({ ...field, key: e.target.value })}
         />
       </div>
 
@@ -644,104 +655,234 @@ export function FieldInspector({ field, allFields, onChange }: FieldInspectorPro
       ) : null}
 
       {field.type === "repeater" ? (
-        <RepeaterSubFieldsEditor
-          subFields={field.fields}
-          onChange={(fields) => onChange({ ...field, fields })}
-        />
-      ) : null}
-
-      {otherDataFields.length > 0 ? (
         <div className="space-y-2 pt-2 border-t">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-semibold">Visibilidad condicional</Label>
-            <Switch
-              checked={Boolean(field.visibleWhen)}
-              onCheckedChange={(enabled) => {
-                if (!enabled) {
-                  onChange({ ...field, visibleWhen: undefined });
-                } else {
-                  const first = otherDataFields[0]!;
-                  onChange({
-                    ...field,
-                    visibleWhen: {
-                      fieldKey: first.key,
-                      operator: "isTruthy",
-                    },
-                  });
-                }
-              }}
-            />
-          </div>
-          {field.visibleWhen ? (
-            <div className="space-y-1.5 rounded border p-2 bg-muted/20">
-              <Select
-                value={field.visibleWhen.fieldKey}
-                onValueChange={(fieldKey) =>
-                  onChange({
-                    ...field,
-                    visibleWhen: { ...field.visibleWhen!, fieldKey },
-                  })
-                }
-              >
-                <SelectTrigger className="h-7 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {otherDataFields.map((f) => (
-                    <SelectItem key={f.id} value={f.key}>
-                      {f.label} ({f.key})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={field.visibleWhen.operator}
-                onValueChange={(operator: FormVisibilityOperator) =>
-                  onChange({
-                    ...field,
-                    visibleWhen: { ...field.visibleWhen!, operator },
-                  })
-                }
-              >
-                <SelectTrigger className="h-7 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="isTruthy">Tiene valor / Activado</SelectItem>
-                  <SelectItem value="equals">Es igual a</SelectItem>
-                  <SelectItem value="notEquals">Es distinto de</SelectItem>
-                </SelectContent>
-              </Select>
-              {field.visibleWhen.operator !== "isTruthy" ? (
-                <Input
-                  className="h-7 text-xs"
-                  placeholder="Valor esperado (ej. true, 4k...)"
-                  value={
-                    field.visibleWhen.value === undefined
-                      ? ""
-                      : String(field.visibleWhen.value)
-                  }
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    const coerced =
-                      raw === "true"
-                        ? true
-                        : raw === "false"
-                          ? false
-                          : raw !== "" && !Number.isNaN(Number(raw))
-                            ? Number(raw)
-                            : raw;
-                    onChange({
-                      ...field,
-                      visibleWhen: { ...field.visibleWhen!, value: coerced },
-                    });
-                  }}
-                />
-              ) : null}
-            </div>
+          {onEnterSubTable && depth + 1 < MAX_REPEATER_DEPTH ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="w-full h-8 text-xs"
+              onClick={() => onEnterSubTable(field.id)}
+            >
+              <Maximize2 className="h-3.5 w-3.5 mr-1.5" />
+              Editar sub-tabla en el lienzo
+            </Button>
           ) : null}
+          <RepeaterSubFieldsEditor
+            subFields={field.fields}
+            depth={depth + 1}
+            onChange={(fields) => onChange({ ...field, fields })}
+          />
         </div>
       ) : null}
+
+      <div className="pt-2 border-t space-y-2">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((o) => !o)}
+          className="flex w-full items-center justify-between text-xs font-semibold text-muted-foreground hover:text-foreground"
+        >
+          <span className="flex items-center gap-1">
+            {advancedOpen ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            Opciones avanzadas
+          </span>
+          {field.visibleWhen ? (
+            <span className="text-[10px] font-normal text-primary">Condición activa</span>
+          ) : null}
+        </button>
+
+        {advancedOpen ? (
+          <div className="space-y-3 pt-1">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">Clave JSON</Label>
+                <div className="flex items-center gap-2">
+                  {!isKeyLocked ? (
+                    <button
+                      type="button"
+                      className="text-[11px] text-primary hover:underline"
+                      onClick={() =>
+                        onChange({ ...field, key: slugifyFieldKey(field.label, field.key) })
+                      }
+                    >
+                      Desde etiqueta
+                    </button>
+                  ) : null}
+                  {isPublishedKey ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300 hover:underline"
+                      onClick={() => setKeyUnlocked((u) => !u)}
+                    >
+                      {isKeyLocked ? (
+                        <>
+                          <Lock className="h-3 w-3" /> Desbloquear
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="h-3 w-3" /> Bloquear
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <Input
+                className="font-mono text-xs"
+                value={field.key}
+                disabled={isKeyLocked}
+                onChange={(e) => onChange({ ...field, key: e.target.value })}
+              />
+              {isPublishedKey ? (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Cambiar la clave de un campo ya publicado moverá los datos existentes de equipos a «históricos».
+                </p>
+              ) : null}
+            </div>
+
+            {otherDataFields.length > 0 ? (
+              <div className="space-y-2 pt-2 border-t">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">Visibilidad condicional</Label>
+                  <Switch
+                    checked={Boolean(field.visibleWhen)}
+                    onCheckedChange={(enabled) => {
+                      if (!enabled) {
+                        onChange({ ...field, visibleWhen: undefined });
+                      } else {
+                        const first = otherDataFields[0]!;
+                        onChange({
+                          ...field,
+                          visibleWhen: {
+                            fieldKey: first.key,
+                            operator: "isTruthy",
+                          },
+                        });
+                      }
+                    }}
+                  />
+                </div>
+                {field.visibleWhen ? (
+                  <div className="space-y-1.5 rounded border p-2 bg-muted/20">
+                    <Select
+                      value={field.visibleWhen.fieldKey}
+                      onValueChange={(fieldKey) =>
+                        onChange({
+                          ...field,
+                          visibleWhen: { ...field.visibleWhen!, fieldKey, value: undefined },
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-7 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {otherDataFields.map((f) => (
+                          <SelectItem key={f.id} value={f.key}>
+                            {f.label} ({f.key})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={field.visibleWhen.operator}
+                      onValueChange={(operator: FormVisibilityOperator) =>
+                        onChange({
+                          ...field,
+                          visibleWhen: { ...field.visibleWhen!, operator },
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-7 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="isTruthy">Tiene valor / Activado</SelectItem>
+                        <SelectItem value="equals">Es igual a</SelectItem>
+                        <SelectItem value="notEquals">Es distinto de</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {field.visibleWhen.operator !== "isTruthy" ? (
+                      visibleParent?.type === "boolean" ? (
+                        <div className="flex items-center justify-between rounded border bg-background px-2.5 py-1.5">
+                          <span className="text-[11px]">Valor esperado</span>
+                          <div className="flex items-center gap-1.5">
+                            <Switch
+                              checked={field.visibleWhen.value === true}
+                              onCheckedChange={(checked) =>
+                                onChange({
+                                  ...field,
+                                  visibleWhen: { ...field.visibleWhen!, value: checked },
+                                })
+                              }
+                            />
+                            <span className="text-[11px]">
+                              {field.visibleWhen.value === true ? "Sí" : "No"}
+                            </span>
+                          </div>
+                        </div>
+                      ) : visibleParent?.type === "select" || visibleParent?.type === "multiselect" ? (
+                        <Select
+                          value={
+                            typeof field.visibleWhen.value === "string"
+                              ? field.visibleWhen.value
+                              : ""
+                          }
+                          onValueChange={(val) =>
+                            onChange({
+                              ...field,
+                              visibleWhen: { ...field.visibleWhen!, value: val },
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-7 text-xs">
+                            <SelectValue placeholder="Selecciona una opción..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {visibleParent.options.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          type={visibleParent?.type === "number" ? "number" : "text"}
+                          className="h-7 text-xs"
+                          placeholder="Valor esperado..."
+                          value={
+                            field.visibleWhen.value === undefined
+                              ? ""
+                              : String(field.visibleWhen.value)
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const coerced =
+                              visibleParent?.type === "number"
+                                ? raw === ""
+                                  ? undefined
+                                  : Number(raw)
+                                : raw;
+                            onChange({
+                              ...field,
+                              visibleWhen: { ...field.visibleWhen!, value: coerced },
+                            });
+                          }}
+                        />
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

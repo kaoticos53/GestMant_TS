@@ -1,5 +1,14 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import {
   isFieldVisible,
   partitionFormValues,
@@ -94,11 +103,13 @@ function formatReadOnlyScalar(field: FormScalarFieldDefinition, raw: FormScalarV
 }
 
 function ScalarInput({
+  inputId,
   field,
   value,
   onChange,
   error,
 }: {
+  inputId: string;
   field: FormScalarFieldDefinition;
   value: FormScalarValue | undefined;
   onChange: (next: FormScalarValue | undefined) => void;
@@ -112,6 +123,7 @@ function ScalarInput({
     case "mac":
       return (
         <Input
+          id={inputId}
           type={field.type === "url" ? "url" : field.type === "email" ? "email" : "text"}
           className={
             field.type === "ip"
@@ -129,6 +141,7 @@ function ScalarInput({
     case "textarea":
       return (
         <Textarea
+          id={inputId}
           rows={field.rows ?? 3}
           value={typeof value === "string" ? value : ""}
           placeholder={field.placeholder}
@@ -140,6 +153,7 @@ function ScalarInput({
       return (
         <div className="flex items-center gap-2">
           <Input
+            id={inputId}
             type="number"
             step={field.step ?? (field.decimals === 0 ? 1 : "any")}
             min={field.min}
@@ -162,6 +176,7 @@ function ScalarInput({
     case "date":
       return (
         <Input
+          id={inputId}
           type="date"
           min={field.minDate}
           max={field.maxDate}
@@ -174,6 +189,7 @@ function ScalarInput({
       return (
         <div className="flex items-center gap-2.5 pt-1">
           <Switch
+            id={inputId}
             checked={Boolean(value)}
             onCheckedChange={(checked) => onChange(checked)}
           />
@@ -188,7 +204,7 @@ function ScalarInput({
           value={typeof value === "string" && value ? value : "__empty__"}
           onValueChange={(val) => onChange(val === "__empty__" ? undefined : val)}
         >
-          <SelectTrigger aria-invalid={Boolean(error)}>
+          <SelectTrigger id={inputId} aria-invalid={Boolean(error)}>
             <SelectValue placeholder={field.placeholder ?? "Seleccionar..."} />
           </SelectTrigger>
           <SelectContent>
@@ -344,20 +360,76 @@ function RepeaterFieldBlock({
                 <span className="text-xs font-medium text-muted-foreground">
                   {(field.itemLabel?.trim() || "Elemento")} #{rowIndex + 1}
                 </span>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-6 w-6 text-destructive"
-                  onClick={() => onChangeRows(rows.filter((_, i) => i !== rowIndex))}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                <div className="flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6"
+                    disabled={rowIndex === 0}
+                    title="Subir fila"
+                    onClick={() => {
+                      const next = [...rows];
+                      const [moved] = next.splice(rowIndex, 1);
+                      if (moved) {
+                        next.splice(rowIndex - 1, 0, moved);
+                        onChangeRows(next);
+                      }
+                    }}
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6"
+                    disabled={rowIndex === rows.length - 1}
+                    title="Bajar fila"
+                    onClick={() => {
+                      const next = [...rows];
+                      const [moved] = next.splice(rowIndex, 1);
+                      if (moved) {
+                        next.splice(rowIndex + 1, 0, moved);
+                        onChangeRows(next);
+                      }
+                    }}
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6"
+                    disabled={field.maxItems !== undefined && rows.length >= field.maxItems}
+                    title="Duplicar fila"
+                    onClick={() => {
+                      const clone = JSON.parse(JSON.stringify(row)) as FormRepeaterRow;
+                      const next = [...rows];
+                      next.splice(rowIndex + 1, 0, clone);
+                      onChangeRows(next);
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6 text-destructive"
+                    title="Eliminar fila"
+                    onClick={() => onChangeRows(rows.filter((_, i) => i !== rowIndex))}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {field.fields.map((sub) => {
                   if (!isFieldVisible(sub, row)) return null;
                   const errKey = `${pathPrefix}.${rowIndex}.${sub.key}`;
+                  const subInputId = `dyn_${pathPrefix}_${rowIndex}_${sub.id}`;
                   if (sub.type === "repeater") {
                     const nestedRows = Array.isArray(row[sub.key])
                       ? (row[sub.key] as FormRepeaterRow[])
@@ -379,12 +451,17 @@ function RepeaterFieldBlock({
                     );
                   }
                   return (
-                    <div key={sub.id} className="space-y-1">
-                      <Label className="text-xs">
+                    <div
+                      key={sub.id}
+                      data-field-error={errors[errKey] ? "true" : undefined}
+                      className="space-y-1"
+                    >
+                      <Label htmlFor={subInputId} className="text-xs">
                         {sub.label}
                         {sub.required ? <span className="text-destructive ml-0.5">*</span> : null}
                       </Label>
                       <ScalarInput
+                        inputId={subInputId}
                         field={sub}
                         value={row[sub.key] as FormScalarValue | undefined}
                         error={errors[errKey]}
@@ -422,6 +499,15 @@ export function DynamicFormRenderer({
   onClearHistorical,
 }: DynamicFormRendererProps) {
   const [showHistorical, setShowHistorical] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (readOnly || Object.keys(errors).length === 0) return;
+    const firstErr = rootRef.current?.querySelector<HTMLElement>('[data-field-error="true"]');
+    if (firstErr) {
+      firstErr.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [errors, readOnly]);
 
   const { historicalValues } = useMemo(
     () => partitionFormValues(template, values),
@@ -444,7 +530,7 @@ export function DynamicFormRenderer({
     template.layout === 2 ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 gap-4";
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {errors._form ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {errors._form}
@@ -491,10 +577,15 @@ export function DynamicFormRenderer({
           const scalarField = field as FormScalarFieldDefinition;
           const scalarVal = values[scalarField.key] as FormScalarValue | undefined;
           const err = errors[scalarField.key];
+          const inputId = `dyn_${scalarField.id}`;
 
           return (
-            <div key={scalarField.id} className={`${spanClass} space-y-1`}>
-              <Label className="text-xs font-medium text-muted-foreground">
+            <div
+              key={scalarField.id}
+              data-field-error={err ? "true" : undefined}
+              className={`${spanClass} space-y-1`}
+            >
+              <Label htmlFor={readOnly ? undefined : inputId} className="text-xs font-medium text-muted-foreground">
                 {scalarField.label}
                 {scalarField.required && !readOnly ? (
                   <span className="text-destructive ml-0.5">*</span>
@@ -508,6 +599,7 @@ export function DynamicFormRenderer({
               ) : (
                 <>
                   <ScalarInput
+                    inputId={inputId}
                     field={scalarField}
                     value={scalarVal}
                     error={err}

@@ -1,10 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Copy,
   Eye,
-  GripVertical,
   LayoutGrid,
   Monitor,
   PanelLeft,
@@ -12,23 +9,34 @@ import {
   PanelRight,
   Pencil,
   Plus,
+  Redo2,
   Sparkles,
-  Trash2,
+  Undo2,
 } from "lucide-react";
 import {
   FORM_TEMPLATE_PRESETS,
+  MAX_REPEATER_DEPTH,
   buildInitialFormValues,
   cloneFormTemplate,
   validateDynamicForm,
   validateFormTemplate,
+  type FormDataFieldDefinition,
   type FormFieldDefinition,
   type FormFieldType,
   type FormTemplate,
   type FormValidationErrors,
   type FormValues,
+  type RepeaterFormField,
 } from "@/lib/formDesigner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -43,7 +51,9 @@ import {
 } from "@/components/ui/select";
 import { DynamicFormRenderer } from "./DynamicFormRenderer";
 import { FieldInspector } from "./FieldInspector";
-import { FIELD_PALETTE, createFieldId, createFormField } from "./helpers";
+import { FormDesignerCanvas } from "./FormDesignerCanvas";
+import { FIELD_PALETTE, createFieldId, createFormField, makeUniqueFieldKey } from "./helpers";
+import { useTemplateHistory } from "./hooks/useTemplateHistory";
 
 export interface CloneSourceOption {
   id: string;
@@ -55,15 +65,57 @@ export interface FormDesignerProps {
   template: FormTemplate;
   onChange: (next: FormTemplate) => void;
   cloneSources?: CloneSourceOption[];
+  publishedKeys?: Set<string>;
 }
 
 type CanvasWidthPreset = "sidebar" | "full";
+
+function findRepeaterChain(
+  fields: FormFieldDefinition[],
+  pathIds: string[],
+): {
+  activeFields: FormFieldDefinition[];
+  breadcrumbs: { id: string | null; label: string }[];
+} {
+  const breadcrumbs: { id: string | null; label: string }[] = [
+    { id: null, label: "Plantilla principal" },
+  ];
+  let current: FormFieldDefinition[] = fields;
+
+  for (const id of pathIds) {
+    const found = current.find((f) => f.id === id);
+    if (!found || found.type !== "repeater") break;
+    breadcrumbs.push({ id: found.id, label: found.label });
+    current = found.fields;
+  }
+
+  return { activeFields: current, breadcrumbs };
+}
+
+function updateFieldsAtPath(
+  rootFields: FormFieldDefinition[],
+  pathIds: string[],
+  updater: (fields: FormFieldDefinition[]) => FormFieldDefinition[],
+): FormFieldDefinition[] {
+  if (pathIds.length === 0) return updater(rootFields);
+  const [headId, ...rest] = pathIds;
+  return rootFields.map((f) => {
+    if (f.id !== headId || f.type !== "repeater") return f;
+    const updatedSub = updateFieldsAtPath(f.fields, rest, updater);
+    return {
+      ...f,
+      fields: updatedSub.filter((x): x is FormDataFieldDefinition => x.type !== "section"),
+    };
+  });
+}
 
 export function FormDesigner({
   template,
   onChange,
   cloneSources = [],
+  publishedKeys,
 }: FormDesignerProps) {
+  const [breadcrumbPath, setBreadcrumbPath] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(
     template.fields[0]?.id ?? null,
   );
@@ -73,85 +125,176 @@ export function FormDesigner({
   const [previewValues, setPreviewValues] = useState<FormValues>({});
   const [previewErrors, setPreviewErrors] = useState<FormValidationErrors>({});
   const [previewSuccess, setPreviewSuccess] = useState(false);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [pendingApply, setPendingApply] = useState<{
+    title: string;
+    source: FormTemplate;
+  } | null>(null);
+
+  const { commitChange, undo, redo, canUndo, canRedo } = useTemplateHistory(
+    template,
+    onChange,
+  );
+
+  const { activeFields, breadcrumbs } = useMemo(
+    () => findRepeaterChain(template.fields, breadcrumbPath),
+    [template.fields, breadcrumbPath],
+  );
+  const depth = breadcrumbs.length - 1;
 
   const validation = useMemo(() => validateFormTemplate(template), [template]);
   const selectedField = useMemo(
-    () => template.fields.find((f) => f.id === selectedId) ?? null,
-    [template.fields, selectedId],
+    () => activeFields.find((f) => f.id === selectedId) ?? null,
+    [activeFields, selectedId],
   );
 
-  const addField = (type: FormFieldType) => {
-    const existingKeys = new Set(template.fields.map((f) => f.key));
-    const created = createFormField(type, existingKeys);
-    const next: FormTemplate = {
+  const commitActiveFields = (
+    updater: (fields: FormFieldDefinition[]) => FormFieldDefinition[],
+  ) => {
+    commitChange({
       ...template,
-      fields: [...template.fields, created],
-    };
-    onChange(next);
+      fields: updateFieldsAtPath(template.fields, breadcrumbPath, updater),
+    });
+  };
+
+  const insertFieldAt = (type: FormFieldType, index: number) => {
+    if (depth > 0 && type === "section") return;
+    if (depth >= MAX_REPEATER_DEPTH && type === "repeater") return;
+    const existingKeys = new Set(activeFields.map((f) => f.key));
+    const created = createFormField(type, existingKeys);
+    commitActiveFields((fields) => {
+      const next = [...fields];
+      next.splice(Math.max(0, Math.min(index, next.length)), 0, created);
+      return next;
+    });
     setSelectedId(created.id);
     setMode("edit");
   };
 
   const moveField = (fromIndex: number, toIndex: number) => {
-    if (toIndex < 0 || toIndex >= template.fields.length || fromIndex === toIndex) return;
-    const nextFields = [...template.fields];
-    const [moved] = nextFields.splice(fromIndex, 1);
-    if (!moved) return;
-    nextFields.splice(toIndex, 0, moved);
-    onChange({ ...template, fields: nextFields });
+    if (toIndex < 0 || toIndex >= activeFields.length || fromIndex === toIndex) return;
+    commitActiveFields((fields) => {
+      const nextFields = [...fields];
+      const [moved] = nextFields.splice(fromIndex, 1);
+      if (!moved) return fields;
+      nextFields.splice(toIndex, 0, moved);
+      return nextFields;
+    });
   };
 
   const duplicateField = (field: FormFieldDefinition) => {
-    const existingKeys = new Set(template.fields.map((f) => f.key));
-    let copyKey = `${field.key}_copia`;
-    let i = 2;
-    while (existingKeys.has(copyKey)) {
-      copyKey = `${field.key}_copia_${i++}`;
-    }
+    const existingKeys = new Set(activeFields.map((f) => f.key));
+    const copyKey = makeUniqueFieldKey(`${field.key}_copia`, existingKeys);
     const duplicated: FormFieldDefinition = {
       ...field,
       id: createFieldId(),
       key: copyKey,
       label: `${field.label} (copia)`,
     };
-    const idx = template.fields.findIndex((f) => f.id === field.id);
-    const nextFields = [...template.fields];
-    nextFields.splice(idx + 1, 0, duplicated);
-    onChange({ ...template, fields: nextFields });
+    const idx = activeFields.findIndex((f) => f.id === field.id);
+    commitActiveFields((fields) => {
+      const next = [...fields];
+      next.splice(idx + 1, 0, duplicated);
+      return next;
+    });
     setSelectedId(duplicated.id);
   };
 
   const removeField = (id: string) => {
-    const nextFields = template.fields.filter((f) => f.id !== id);
-    onChange({ ...template, fields: nextFields });
+    const nextFields = activeFields.filter((f) => f.id !== id);
+    commitActiveFields(() => nextFields);
     if (selectedId === id) {
       setSelectedId(nextFields[0]?.id ?? null);
     }
   };
 
   const updateField = (updated: FormFieldDefinition) => {
-    onChange({
-      ...template,
-      fields: template.fields.map((f) => (f.id === updated.id ? updated : f)),
-    });
+    commitActiveFields((fields) =>
+      fields.map((f) => (f.id === updated.id ? updated : f)),
+    );
   };
 
-  const applyPreset = (presetId: string) => {
-    const preset = FORM_TEMPLATE_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    const cloned = cloneFormTemplate(preset.template);
-    onChange(cloned);
+  useEffect(() => {
+    if (mode !== "edit") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selectedField) {
+        e.preventDefault();
+        duplicateField(selectedField);
+        return;
+      }
+      if (e.altKey && e.key === "ArrowUp" && selectedId) {
+        e.preventDefault();
+        const idx = activeFields.findIndex((f) => f.id === selectedId);
+        if (idx > 0) moveField(idx, idx - 1);
+        return;
+      }
+      if (e.altKey && e.key === "ArrowDown" && selectedId) {
+        e.preventDefault();
+        const idx = activeFields.findIndex((f) => f.id === selectedId);
+        if (idx >= 0 && idx < activeFields.length - 1) moveField(idx, idx + 1);
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        e.preventDefault();
+        removeField(selectedId);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const requestApplySource = (title: string, source: FormTemplate) => {
+    if (template.fields.length === 0) {
+      const cloned = cloneFormTemplate(source);
+      commitChange(cloned);
+      setBreadcrumbPath([]);
+      setSelectedId(cloned.fields[0]?.id ?? null);
+      setMode("edit");
+      return;
+    }
+    setPendingApply({ title, source });
+  };
+
+  const confirmReplaceTemplate = () => {
+    if (!pendingApply) return;
+    const cloned = cloneFormTemplate(pendingApply.source);
+    commitChange(cloned);
+    setBreadcrumbPath([]);
     setSelectedId(cloned.fields[0]?.id ?? null);
+    setPendingApply(null);
     setMode("edit");
   };
 
-  const applyCloneSource = (sourceId: string) => {
-    const source = cloneSources.find((s) => s.id === sourceId);
-    if (!source) return;
-    const cloned = cloneFormTemplate(source.template);
-    onChange(cloned);
-    setSelectedId(cloned.fields[0]?.id ?? null);
+  const confirmAppendTemplate = () => {
+    if (!pendingApply) return;
+    const cloned = cloneFormTemplate(pendingApply.source);
+    const existingKeys = new Set(template.fields.map((f) => f.key));
+    const renamed = cloned.fields.map((f) => {
+      const uniqueKey = makeUniqueFieldKey(f.key, existingKeys);
+      existingKeys.add(uniqueKey);
+      return { ...f, key: uniqueKey };
+    });
+    commitChange({
+      ...template,
+      fields: [...template.fields, ...renamed],
+    });
+    setPendingApply(null);
     setMode("edit");
   };
 
@@ -162,7 +305,12 @@ export function FormDesigner({
     setMode("preview");
   };
 
-  // Preset "sidebar" simula exactamente el ancho de EquipmentDetailSheet (lg:max-w-2xl = 672px)
+  const visiblePalette = FIELD_PALETTE.filter((item) => {
+    if (depth > 0 && item.type === "section") return false;
+    if (depth >= MAX_REPEATER_DEPTH && item.type === "repeater") return false;
+    return true;
+  });
+
   const canvasBoxClass =
     canvasPreset === "sidebar"
       ? "w-[672px] min-w-[672px] mx-auto"
@@ -172,12 +320,17 @@ export function FormDesigner({
     <div className="h-full overflow-y-auto p-3 space-y-2">
       <p className="text-xs font-semibold pb-1.5 border-b">Paleta de campos</p>
       <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
-        {FIELD_PALETTE.map((item) => (
+        {visiblePalette.map((item) => (
           <button
             key={item.type}
             type="button"
-            onClick={() => addField(item.type)}
-            className="flex items-start gap-2 rounded-md border px-2.5 py-2 text-left hover:bg-accent/60 transition-colors"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData("application/x-pulso-field-type", item.type);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+            onClick={() => insertFieldAt(item.type, activeFields.length)}
+            className="flex items-start gap-2 rounded-md border px-2.5 py-2 text-left hover:bg-accent/60 transition-colors cursor-grab active:cursor-grabbing"
           >
             <Plus className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />
             <div className="min-w-0">
@@ -192,149 +345,22 @@ export function FormDesigner({
     </div>
   );
 
-  const canvasContent = (
-    <div className="h-full overflow-auto p-4 bg-muted/15">
-      <div className={`${canvasBoxClass} rounded-lg border bg-card p-4 shadow-xs`}>
-        <div className="flex items-center justify-between pb-2.5 mb-3 border-b">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold">
-              Lienzo del formulario ({template.fields.length} campos)
-            </span>
-            <Badge variant="outline" className="text-[10px] font-mono">
-              {canvasPreset === "sidebar" ? "Panel lateral · 672px" : "Ancho completo"}
-            </Badge>
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            Arrastra o usa ↑↓ para reordenar
-          </span>
-        </div>
-
-        {template.fields.length === 0 ? (
-          <div className="h-72 flex flex-col items-center justify-center text-center text-xs text-muted-foreground border border-dashed rounded-md p-6">
-            <p className="font-medium">La plantilla está vacía</p>
-            <p className="mt-1">
-              Añade campos desde la paleta de la izquierda o carga un preset desde la barra superior.
-            </p>
-          </div>
-        ) : (
-          <div
-            className={
-              template.layout === 2
-                ? "grid grid-cols-1 md:grid-cols-2 gap-2.5"
-                : "grid grid-cols-1 gap-2.5"
-            }
-          >
-            {template.fields.map((field, index) => {
-              const isSelected = field.id === selectedId;
-              const spanClass =
-                template.layout === 2 &&
-                (field.type === "section" ||
-                  field.type === "repeater" ||
-                  field.width !== "half")
-                  ? "md:col-span-2"
-                  : "";
-
-              return (
-                <div
-                  key={field.id}
-                  draggable
-                  onDragStart={() => setDragIndex(index)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragIndex !== null) moveField(dragIndex, index);
-                    setDragIndex(null);
-                  }}
-                  onClick={() => setSelectedId(field.id)}
-                  className={`${spanClass} group rounded-md border p-2.5 cursor-pointer transition-colors ${
-                    isSelected
-                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                      : "hover:bg-accent/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-medium truncate">
-                            {field.label}
-                          </span>
-                          <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
-                            {field.type}
-                          </Badge>
-                          {"required" in field && field.required ? (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1">
-                              obligatorio
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="text-[11px] font-mono text-muted-foreground truncate">
-                          {field.key}
-                          {"unit" in field && field.unit ? ` · ${field.unit}` : ""}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      className="flex items-center gap-0.5 shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6"
-                        disabled={index === 0}
-                        onClick={() => moveField(index, index - 1)}
-                      >
-                        <ArrowUp className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6"
-                        disabled={index === template.fields.length - 1}
-                        onClick={() => moveField(index, index + 1)}
-                      >
-                        <ArrowDown className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6"
-                        onClick={() => duplicateField(field)}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6 text-destructive"
-                        onClick={() => removeField(field.id)}
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
   const inspectorContent = (
     <div className="h-full overflow-y-auto p-3 space-y-2">
       <p className="text-xs font-semibold pb-1.5 border-b">Propiedades del campo</p>
       <FieldInspector
         field={selectedField}
-        allFields={template.fields}
+        allFields={activeFields}
         onChange={updateField}
+        publishedKeys={depth === 0 ? publishedKeys : undefined}
+        depth={depth}
+        onEnterSubTable={(repeaterId) => {
+          setBreadcrumbPath((prev) => [...prev, repeaterId]);
+          const target = activeFields.find(
+            (f): f is RepeaterFormField => f.id === repeaterId && f.type === "repeater",
+          );
+          setSelectedId(target?.fields[0]?.id ?? null);
+        }}
       />
     </div>
   );
@@ -345,27 +371,54 @@ export function FormDesigner({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-2.5 shrink-0">
         <div className="flex flex-wrap items-center gap-2">
           {mode === "edit" ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs hidden lg:inline-flex"
-              onClick={() => setPaletteOpen((o) => !o)}
-              title={paletteOpen ? "Ocultar paleta" : "Mostrar paleta"}
-            >
-              {paletteOpen ? (
-                <PanelLeftClose className="h-3.5 w-3.5 mr-1.5" />
-              ) : (
-                <PanelLeft className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Paleta
-            </Button>
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs hidden lg:inline-flex"
+                onClick={() => setPaletteOpen((o) => !o)}
+                title={paletteOpen ? "Ocultar paleta" : "Mostrar paleta"}
+              >
+                {paletteOpen ? (
+                  <PanelLeftClose className="h-3.5 w-3.5 mr-1.5" />
+                ) : (
+                  <PanelLeft className="h-3.5 w-3.5 mr-1.5" />
+                )}
+                Paleta
+              </Button>
+
+              <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  disabled={!canUndo}
+                  onClick={undo}
+                  title="Deshacer (Ctrl+Z)"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  disabled={!canRedo}
+                  onClick={redo}
+                  title="Rehacer (Ctrl+Y)"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </>
           ) : null}
 
           <Select
             value={String(template.layout)}
             onValueChange={(val) =>
-              onChange({ ...template, layout: val === "1" ? 1 : 2 })
+              commitChange({ ...template, layout: val === "1" ? 1 : 2 })
             }
           >
             <SelectTrigger className="h-8 w-34 text-xs">
@@ -396,7 +449,13 @@ export function FormDesigner({
             </SelectContent>
           </Select>
 
-          <Select value="__none__" onValueChange={applyPreset}>
+          <Select
+            value="__none__"
+            onValueChange={(presetId) => {
+              const preset = FORM_TEMPLATE_PRESETS.find((p) => p.id === presetId);
+              if (preset) requestApplySource(`Preset «${preset.name}»`, preset.template);
+            }}
+          >
             <SelectTrigger className="h-8 w-44 text-xs">
               <Sparkles className="h-3.5 w-3.5 mr-1.5" />
               <SelectValue placeholder="Cargar preset..." />
@@ -414,7 +473,13 @@ export function FormDesigner({
           </Select>
 
           {cloneSources.length > 0 ? (
-            <Select value="__none__" onValueChange={applyCloneSource}>
+            <Select
+              value="__none__"
+              onValueChange={(sourceId) => {
+                const src = cloneSources.find((s) => s.id === sourceId);
+                if (src) requestApplySource(`Modelo «${src.label}»`, src.template);
+              }}
+            >
               <SelectTrigger className="h-8 w-48 text-xs">
                 <Copy className="h-3.5 w-3.5 mr-1.5" />
                 <SelectValue placeholder="Clonar desde modelo..." />
@@ -512,7 +577,6 @@ export function FormDesigner({
         </div>
       ) : (
         <>
-          {/* Escritorio: 3 paneles redimensionables */}
           <div className="hidden lg:block flex-1 min-h-[460px] rounded-lg border bg-card overflow-hidden">
             <ResizablePanelGroup
               direction="horizontal"
@@ -528,7 +592,40 @@ export function FormDesigner({
               ) : null}
 
               <ResizablePanel defaultSize={paletteOpen ? 54 : 68} minSize={35}>
-                {canvasContent}
+                <FormDesignerCanvas
+                  fields={activeFields}
+                  layout={template.layout}
+                  selectedId={selectedId}
+                  canvasPreset={canvasPreset}
+                  depth={depth}
+                  breadcrumbs={breadcrumbs}
+                  onNavigateBreadcrumb={(id) => {
+                    if (id === null) {
+                      setBreadcrumbPath([]);
+                      setSelectedId(template.fields[0]?.id ?? null);
+                    } else {
+                      const idx = breadcrumbPath.indexOf(id);
+                      if (idx >= 0) {
+                        setBreadcrumbPath(breadcrumbPath.slice(0, idx + 1));
+                        setSelectedId(null);
+                      }
+                    }
+                  }}
+                  onSelect={setSelectedId}
+                  onInsertAt={insertFieldAt}
+                  onMove={moveField}
+                  onDuplicate={duplicateField}
+                  onRemove={removeField}
+                  onUpdateField={updateField}
+                  onEnterRepeater={(repeaterId) => {
+                    setBreadcrumbPath((prev) => [...prev, repeaterId]);
+                    const target = activeFields.find(
+                      (f): f is RepeaterFormField =>
+                        f.id === repeaterId && f.type === "repeater",
+                    );
+                    setSelectedId(target?.fields[0]?.id ?? null);
+                  }}
+                />
               </ResizablePanel>
 
               <ResizableHandle withHandle />
@@ -539,14 +636,54 @@ export function FormDesigner({
             </ResizablePanelGroup>
           </div>
 
-          {/* Móvil / Tablet: apilado */}
           <div className="lg:hidden space-y-3 overflow-y-auto">
             <div className="rounded-lg border bg-card">{paletteContent}</div>
-            <div className="rounded-lg border bg-card overflow-x-auto">{canvasContent}</div>
+            <div className="rounded-lg border bg-card overflow-x-auto">
+              <FormDesignerCanvas
+                fields={activeFields}
+                layout={template.layout}
+                selectedId={selectedId}
+                canvasPreset={canvasPreset}
+                depth={depth}
+                breadcrumbs={breadcrumbs}
+                onNavigateBreadcrumb={(id) =>
+                  setBreadcrumbPath(id === null ? [] : breadcrumbPath.slice(0, breadcrumbPath.indexOf(id) + 1))
+                }
+                onSelect={setSelectedId}
+                onInsertAt={insertFieldAt}
+                onMove={moveField}
+                onDuplicate={duplicateField}
+                onRemove={removeField}
+                onUpdateField={updateField}
+                onEnterRepeater={(id) => setBreadcrumbPath((prev) => [...prev, id])}
+              />
+            </div>
             <div className="rounded-lg border bg-card">{inspectorContent}</div>
           </div>
         </>
       )}
+
+      <Dialog open={pendingApply !== null} onOpenChange={(o) => !o && setPendingApply(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Aplicar {pendingApply?.title}</DialogTitle>
+            <DialogDescription>
+              Ya tienes {template.fields.length} campos en el lienzo. ¿Quieres reemplazar la plantilla actual o añadir los nuevos campos al final?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button type="button" variant="ghost" onClick={() => setPendingApply(null)}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="outline" onClick={confirmAppendTemplate}>
+              Añadir al final
+            </Button>
+            <Button type="button" onClick={confirmReplaceTemplate}>
+              Reemplazar actual
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
