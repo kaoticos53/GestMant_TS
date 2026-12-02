@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { FileSpreadsheet, Maximize2, Pencil, Save, Sparkles, X } from "lucide-react";
+import { FileSpreadsheet, Maximize2, Minimize2, Pencil, Save, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -49,6 +49,7 @@ export function EquipmentCustomSpecsSection({
   const [saving, setSaving] = useState(false);
   const [designerOpen, setDesignerOpen] = useState(false);
   const [expandedOpen, setExpandedOpen] = useState(false);
+  const [expandedFullscreen, setExpandedFullscreen] = useState(false);
 
   const canDesignTemplate = Boolean(
     myPermissions?.grants?.manageIncidents || myPermissions?.grants?.decideRequests,
@@ -107,11 +108,13 @@ export function EquipmentCustomSpecsSection({
   };
 
   return (
-    <section className="rounded-lg border border-border/70 bg-card/50 p-4 space-y-3">
+    <section className="rounded-xl border border-border/70 bg-card p-4 shadow-sm space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <FileSpreadsheet className="size-4 text-primary" />
-          <h3 className="text-sm font-semibold">Ficha técnica</h3>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Ficha técnica
+          </h3>
           {template ? (
             <Badge variant="secondary" className="text-[10px] font-mono">
               Plantilla v{template.version}
@@ -126,8 +129,11 @@ export function EquipmentCustomSpecsSection({
               size="sm"
               variant="ghost"
               className="h-7 text-xs"
-              onClick={() => setExpandedOpen(true)}
-              title="Abrir ficha técnica en modal grande"
+              onClick={() => {
+                setExpandedFullscreen(false);
+                setExpandedOpen(true);
+              }}
+              title="Abrir ficha técnica en ventana grande"
             >
               <Maximize2 className="size-3.5 mr-1" />
               Ampliar
@@ -226,22 +232,51 @@ export function EquipmentCustomSpecsSection({
 
       {template ? (
         <Dialog open={expandedOpen} onOpenChange={setExpandedOpen}>
-          <DialogContent className="w-[94vw] max-w-[94vw] sm:max-w-5xl h-[88dvh] max-h-[88dvh] flex flex-col overflow-hidden p-5">
-            <DialogHeader className="shrink-0">
-              <DialogTitle className="flex items-center gap-2">
-                <span>Ficha técnica — {item.name}</span>
-                {item.code ? (
-                  <Badge variant="outline" className="font-mono text-xs">
-                    {item.code}
-                  </Badge>
-                ) : null}
-                <Badge variant="secondary" className="font-mono text-xs">
-                  Plantilla v{template.version}
-                </Badge>
-              </DialogTitle>
-              <DialogDescription>
-                {model ? `${model.brand ? `${model.brand} ` : ""}${model.model}` : item.model}
-              </DialogDescription>
+          <DialogContent
+            className={
+              expandedFullscreen
+                ? "w-[99vw] max-w-[99vw] sm:max-w-[99vw] h-[97dvh] max-h-[97dvh] flex flex-col overflow-hidden p-5"
+                : "w-[96vw] max-w-[96vw] sm:max-w-[96vw] 2xl:max-w-[1600px] h-[92dvh] max-h-[92dvh] flex flex-col resize overflow-hidden p-5"
+            }
+          >
+            <DialogHeader className="pr-8 shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <DialogTitle className="flex items-center gap-2 flex-wrap">
+                    <span>Ficha técnica — {item.name}</span>
+                    {item.code ? (
+                      <Badge variant="outline" className="font-mono text-xs">
+                        {item.code}
+                      </Badge>
+                    ) : null}
+                    <Badge variant="secondary" className="font-mono text-xs">
+                      Plantilla v{template.version}
+                    </Badge>
+                  </DialogTitle>
+                  <DialogDescription>
+                    {model ? `${model.brand ? `${model.brand} ` : ""}${model.model}` : item.model}
+                  </DialogDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs shrink-0"
+                  onClick={() => setExpandedFullscreen((f) => !f)}
+                >
+                  {expandedFullscreen ? (
+                    <>
+                      <Minimize2 className="size-3.5 mr-1.5" />
+                      Restaurar
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="size-3.5 mr-1.5" />
+                      Maximizar
+                    </>
+                  )}
+                </Button>
+              </div>
             </DialogHeader>
 
             <div className="flex-1 min-h-0 overflow-y-auto py-2 pr-1">

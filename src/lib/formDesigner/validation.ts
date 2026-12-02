@@ -15,6 +15,44 @@ import {
 } from "./types";
 
 export const MAX_REPEATER_DEPTH = 3;
+export const MIN_TEMPLATE_COLUMNS = 1;
+export const MAX_TEMPLATE_COLUMNS = 10;
+
+export function clampTemplateColumns(layout: number): number {
+  if (!Number.isFinite(layout)) return 2;
+  return Math.max(MIN_TEMPLATE_COLUMNS, Math.min(MAX_TEMPLATE_COLUMNS, Math.round(layout)));
+}
+
+export function resolveFieldColStart(
+  field: { colStart?: number },
+  layout: number,
+): number | undefined {
+  if (field.colStart === undefined || !Number.isFinite(field.colStart)) {
+    return undefined;
+  }
+  const cols = clampTemplateColumns(layout);
+  return Math.max(1, Math.min(cols, Math.round(field.colStart)));
+}
+
+export function resolveFieldColSpan(
+  field: { colSpan?: number; colStart?: number; width?: "full" | "half"; type?: string },
+  layout: number,
+): number {
+  const cols = clampTemplateColumns(layout);
+  const start = resolveFieldColStart(field, cols) ?? 1;
+  const maxAvailable = Math.max(1, cols - start + 1);
+
+  if (field.colSpan !== undefined && Number.isFinite(field.colSpan)) {
+    return Math.max(1, Math.min(maxAvailable, Math.round(field.colSpan)));
+  }
+  if (field.type === "section" || field.type === "repeater") {
+    return maxAvailable;
+  }
+  if (field.width === "half") {
+    return Math.max(1, Math.min(maxAvailable, Math.floor(cols / 2)));
+  }
+  return maxAvailable;
+}
 
 export interface PatternPreset {
   id: string;
@@ -127,8 +165,14 @@ export function validateFormTemplate(
   if (utf8ByteLength(template) > FORM_DESIGNER_MAX_JSON_BYTES) {
     errors.push("La plantilla supera el tamaño máximo permitido (64 KB).");
   }
-  if (template.layout !== 1 && template.layout !== 2) {
-    errors.push("La disposición de la plantilla debe ser de 1 o 2 columnas.");
+  if (
+    !Number.isInteger(template.layout) ||
+    template.layout < MIN_TEMPLATE_COLUMNS ||
+    template.layout > MAX_TEMPLATE_COLUMNS
+  ) {
+    errors.push(
+      `La disposición de la plantilla debe tener entre ${MIN_TEMPLATE_COLUMNS} y ${MAX_TEMPLATE_COLUMNS} columnas.`,
+    );
   }
 
   const seenKeys = new Set<string>();

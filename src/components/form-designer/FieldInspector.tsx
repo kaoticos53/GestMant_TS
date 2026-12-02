@@ -13,6 +13,9 @@ import {
 import {
   MAX_REPEATER_DEPTH,
   PATTERN_PRESETS,
+  clampTemplateColumns,
+  resolveFieldColSpan,
+  resolveFieldColStart,
   slugifyFieldKey,
   type FormDataFieldDefinition,
   type FormFieldDefinition,
@@ -39,6 +42,7 @@ import { createFormField, createScalarField, SCALAR_FIELD_TYPES } from "./helper
 export interface FieldInspectorProps {
   field: FormDataFieldDefinition | FormFieldDefinition | null;
   allFields: FormFieldDefinition[];
+  layout?: number;
   onChange: (updated: FormFieldDefinition) => void;
   publishedKeys?: Set<string>;
   onEnterSubTable?: (repeaterId: string) => void;
@@ -358,6 +362,7 @@ function RepeaterSubFieldsEditor({
 export function FieldInspector({
   field,
   allFields,
+  layout = 2,
   onChange,
   publishedKeys,
   onEnterSubTable,
@@ -414,28 +419,78 @@ export function FieldInspector({
       </div>
 
       <div className="grid grid-cols-2 gap-2 pt-1">
-        <label className="flex items-center justify-between rounded border px-2.5 py-1.5 cursor-pointer">
-          <span>Obligatorio</span>
-          <Switch
-            checked={Boolean(field.required)}
-            onCheckedChange={(required) => onChange({ ...field, required })}
-          />
-        </label>
         <div className="space-y-1">
+          <Label className="text-[11px]">Inicio de columna</Label>
           <Select
-            value={field.width ?? "full"}
-            onValueChange={(width: "full" | "half") => onChange({ ...field, width })}
+            value={
+              resolveFieldColStart(field, layout) === undefined
+                ? "auto"
+                : String(resolveFieldColStart(field, layout))
+            }
+            onValueChange={(val) =>
+              onChange({
+                ...field,
+                colStart: val === "auto" ? undefined : Number(val),
+              })
+            }
           >
             <SelectTrigger className="h-8 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="full">Ancho completo</SelectItem>
-              <SelectItem value="half">Media columna</SelectItem>
+              <SelectItem value="auto">Auto (seguido)</SelectItem>
+              {Array.from({ length: clampTemplateColumns(layout) }, (_, i) => i + 1).map((col) => (
+                <SelectItem key={col} value={String(col)}>
+                  Columna {col}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-[11px]">Ancho (columnas)</Label>
+          <Select
+            value={String(resolveFieldColSpan(field, layout))}
+            onValueChange={(val) =>
+              onChange({
+                ...field,
+                colSpan: Number(val),
+                width: Number(val) >= clampTemplateColumns(layout) ? "full" : "half",
+              })
+            }
+          >
+            <SelectTrigger className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from(
+                {
+                  length: Math.max(
+                    1,
+                    clampTemplateColumns(layout) -
+                      (resolveFieldColStart(field, layout) ?? 1) +
+                      1,
+                  ),
+                },
+                (_, i) => i + 1,
+              ).map((span) => (
+                <SelectItem key={span} value={String(span)}>
+                  {span} {span === 1 ? "col." : "cols."}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
       </div>
+
+      <label className="flex items-center justify-between rounded border px-2.5 py-1.5 cursor-pointer">
+        <span>Campo obligatorio</span>
+        <Switch
+          checked={Boolean(field.required)}
+          onCheckedChange={(required) => onChange({ ...field, required })}
+        />
+      </label>
 
       <div className="space-y-1">
         <Label className="text-xs">Texto de ayuda</Label>

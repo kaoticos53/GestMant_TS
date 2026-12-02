@@ -4,6 +4,8 @@ import {
   buildInitialFormValues,
   cloneFormTemplate,
   partitionFormValues,
+  resolveFieldColSpan,
+  resolveFieldColStart,
   slugifyFieldKey,
   validateDynamicForm,
   validateFormTemplate,
@@ -234,5 +236,29 @@ describe("formDesigner domain", () => {
     if (!invalid.ok) {
       expect(invalid.errors["tarjetas.0.interfaces.0.ip"]).toBeDefined();
     }
+  });
+
+  it("supports 1 to 10 columns and clamps colSpan cleanly", () => {
+    const valid10: FormTemplate = {
+      version: 1,
+      layout: 10,
+      fields: [
+        { id: "c1", key: "campo_1", type: "text", label: "Campo 1", colSpan: 3 },
+        { id: "c2", key: "campo_2", type: "text", label: "Campo 2", width: "half" },
+      ],
+    };
+    expect(validateFormTemplate(valid10)).toEqual({ ok: true });
+    expect(resolveFieldColSpan({ colSpan: 3 }, 10)).toBe(3);
+    expect(resolveFieldColSpan({ colSpan: 15 }, 6)).toBe(6);
+    expect(resolveFieldColSpan({ width: "half" }, 6)).toBe(3);
+    expect(resolveFieldColStart({}, 6)).toBeUndefined();
+    expect(resolveFieldColStart({ colStart: 4 }, 6)).toBe(4);
+    expect(resolveFieldColStart({ colStart: 9 }, 6)).toBe(6);
+    expect(resolveFieldColSpan({ colStart: 5, colSpan: 4 }, 6)).toBe(2);
+
+    const invalid11: FormTemplate = { version: 1, layout: 11, fields: [] };
+    expect(validateFormTemplate(invalid11).ok).toBe(false);
+    const invalid0: FormTemplate = { version: 1, layout: 0, fields: [] };
+    expect(validateFormTemplate(invalid0).ok).toBe(false);
   });
 });

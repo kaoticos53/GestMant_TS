@@ -39,6 +39,8 @@ export interface FormFieldBase {
   helpText?: string;
   required?: boolean;
   width?: FormFieldWidth;
+  colSpan?: number;
+  colStart?: number;
   visibleWhen?: FormVisibilityCondition;
 }
 
@@ -151,6 +153,8 @@ export interface SectionFormField {
   type: "section";
   label: string;
   description?: string;
+  colSpan?: number;
+  colStart?: number;
 }
 
 export type FormDataFieldDefinition =
@@ -173,7 +177,7 @@ export type FormFieldDefinition =
 
 export interface FormTemplate {
   version: number;
-  layout: 1 | 2;
+  layout: number;
   fields: FormFieldDefinition[];
   updatedAt?: number;
   updatedBy?: string;

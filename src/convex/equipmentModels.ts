@@ -401,7 +401,7 @@ export const backfillModelsFromEquipment = mutation({
 
 const saveSpecsTemplateArgs = {
   id: v.id("equipmentModels"),
-  layout: v.union(v.literal(1), v.literal(2)),
+  layout: v.number(),
   fieldsJson: v.string(),
 };
 

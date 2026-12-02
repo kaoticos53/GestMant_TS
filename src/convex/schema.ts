@@ -405,7 +405,7 @@ const schema = defineSchema({
     specsTemplate: v.optional(
       v.object({
         version: v.number(),
-        layout: v.union(v.literal(1), v.literal(2)),
+        layout: v.number(),
         fieldsJson: v.string(),
         updatedAt: v.number(),
         updatedBy: v.optional(v.string()),

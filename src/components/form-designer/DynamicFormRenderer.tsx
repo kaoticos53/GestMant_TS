@@ -10,8 +10,11 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  clampTemplateColumns,
   isFieldVisible,
   partitionFormValues,
+  resolveFieldColSpan,
+  resolveFieldColStart,
   type FormFieldDefinition,
   type FormRepeaterRow,
   type FormScalarFieldDefinition,
@@ -35,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { MD_COL_SPAN, MD_COL_START, MD_GRID_COLS } from "./helpers";
 
 export interface DynamicFormRendererProps {
   template: FormTemplate;
@@ -526,8 +530,8 @@ export function DynamicFormRenderer({
     onChange(next);
   };
 
-  const gridClass =
-    template.layout === 2 ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 gap-4";
+  const cols = clampTemplateColumns(template.layout);
+  const gridClass = `grid grid-cols-1 gap-4 ${MD_GRID_COLS[cols] ?? "md:grid-cols-2"}`;
 
   return (
     <div ref={rootRef} className="space-y-4">
@@ -539,9 +543,13 @@ export function DynamicFormRenderer({
 
       <div className={gridClass}>
         {template.fields.map((field: FormFieldDefinition) => {
+          const start = resolveFieldColStart(field, cols);
+          const startClass = start !== undefined ? (MD_COL_START[start] ?? "") : "";
+          const spanClass = `${startClass} ${MD_COL_SPAN[resolveFieldColSpan(field, cols)] ?? ""}`.trim();
+
           if (field.type === "section") {
             return (
-              <div key={field.id} className="md:col-span-2 pt-2 border-b pb-1.5">
+              <div key={field.id} className={`${spanClass} pt-2 border-b pb-1.5`}>
                 <h4 className="text-sm font-semibold text-foreground">{field.label}</h4>
                 {field.description ? (
                   <p className="text-xs text-muted-foreground mt-0.5">{field.description}</p>
@@ -551,9 +559,6 @@ export function DynamicFormRenderer({
           }
 
           if (!isFieldVisible(field, values)) return null;
-
-          const spanClass =
-            template.layout === 2 && field.width !== "half" ? "md:col-span-2" : "";
 
           if (field.type === "repeater") {
             const rows: FormRepeaterRow[] = Array.isArray(values[field.key])

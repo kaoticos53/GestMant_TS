@@ -351,6 +351,7 @@ export function FormDesigner({
       <FieldInspector
         field={selectedField}
         allFields={activeFields}
+        layout={template.layout}
         onChange={updateField}
         publishedKeys={depth === 0 ? publishedKeys : undefined}
         depth={depth}
@@ -418,16 +419,19 @@ export function FormDesigner({
           <Select
             value={String(template.layout)}
             onValueChange={(val) =>
-              commitChange({ ...template, layout: val === "1" ? 1 : 2 })
+              commitChange({ ...template, layout: Number(val) })
             }
           >
-            <SelectTrigger className="h-8 w-34 text-xs">
+            <SelectTrigger className="h-8 w-36 text-xs">
               <LayoutGrid className="h-3.5 w-3.5 mr-1.5" />
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="2">2 columnas</SelectItem>
-              <SelectItem value="1">1 columna</SelectItem>
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((cols) => (
+                <SelectItem key={cols} value={String(cols)}>
+                  {cols} {cols === 1 ? "columna" : "columnas"}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
