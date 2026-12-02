@@ -19,6 +19,7 @@ import { useEquipmentDerivedData } from "../hooks/useEquipmentDerivedData";
 import { useEquipmentPdfExport } from "../hooks/useEquipmentPdfExport";
 import type { EquipmentDetailSheetProps, RecordDoc } from "../types";
 import { DeleteInterventionDialog } from "./detail/DeleteInterventionDialog";
+import { EquipmentCustomSpecsSection } from "./detail/EquipmentCustomSpecsSection";
 import { EquipmentDataSection } from "./detail/EquipmentDataSection";
 import { EquipmentMaintenanceSection } from "./detail/EquipmentMaintenanceSection";
 import { EquipmentManualsSection } from "./detail/EquipmentManualsSection";
@@ -99,6 +100,8 @@ export function EquipmentDetailSheet({
             exporting={exporting}
             onExport={handleExport}
           />
+
+          <EquipmentCustomSpecsSection item={item} canManage={canManage} />
 
           <EquipmentMaintenanceSection
             item={item}

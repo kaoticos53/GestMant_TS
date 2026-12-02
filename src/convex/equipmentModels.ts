@@ -4,7 +4,17 @@ import { QueryCtx, mutation, query } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { secureMutation } from "./_auth/secureMutation";
 import type { IdentityIssue } from "./permissions";
-import { hasAnyCapability, memberOrNull } from "./permissions";
+import {
+  canCoordinate,
+  coordinatorOnlyMessage,
+  hasAnyCapability,
+  memberOrNull,
+} from "./permissions";
+import {
+  validateFormTemplate,
+  type FormFieldDefinition,
+  type FormTemplate,
+} from "../lib/formDesigner";
 import { richDocToStore } from "../lib/richDoc";
 import { resolveCatalogId } from "./_catalogs/resolve";
 
@@ -385,6 +395,69 @@ export const backfillModelsFromEquipment = mutation({
         linkedEquipment: linkedCount,
         linkedManuals: manualsLinkedCount,
       };
+    },
+  ),
+});
+
+const saveSpecsTemplateArgs = {
+  id: v.id("equipmentModels"),
+  layout: v.union(v.literal(1), v.literal(2)),
+  fieldsJson: v.string(),
+};
+
+/** Guardar o actualizar la plantilla de ficha técnica de un modelo (solo coordinación). */
+export const saveSpecsTemplate = mutation({
+  args: saveSpecsTemplateArgs,
+  handler: secureMutation(
+    {
+      capability: "manageEquipment",
+      identityMessage: MODEL_IDENTITY,
+      denyMessage: MODEL_DENY,
+      authorize: async (ctx, actor) =>
+        (await canCoordinate(ctx, actor))
+          ? null
+          : coordinatorOnlyMessage("diseñar la plantilla técnica de un modelo"),
+    },
+    saveSpecsTemplateArgs,
+    async (ctx, args, actor) => {
+      const model = await ctx.db.get(args.id);
+      if (!model) throw new ConvexError("El modelo seleccionado ya no existe.");
+
+      let parsedFields: FormFieldDefinition[];
+      try {
+        const raw = JSON.parse(args.fieldsJson) as unknown;
+        if (!Array.isArray(raw)) {
+          throw new Error("Formato de campos inválido.");
+        }
+        parsedFields = raw as FormFieldDefinition[];
+      } catch {
+        throw new ConvexError("El esquema de campos de la plantilla no es un JSON válido.");
+      }
+
+      const nextVersion = (model.specsTemplate?.version ?? 0) + 1;
+      const candidate: FormTemplate = {
+        version: nextVersion,
+        layout: args.layout,
+        fields: parsedFields,
+      };
+      const check = validateFormTemplate(candidate);
+      if (!check.ok) {
+        throw new ConvexError(check.errors[0] ?? "La plantilla de formulario no es válida.");
+      }
+
+      const now = Date.now();
+      const updatedBy = actor.name?.trim() || actor.email?.trim() || "Coordinación";
+      await ctx.db.patch(args.id, {
+        specsTemplate: {
+          version: nextVersion,
+          layout: args.layout,
+          fieldsJson: JSON.stringify(parsedFields),
+          updatedAt: now,
+          updatedBy,
+        },
+        updatedAt: now,
+      });
+      return { version: nextVersion };
     },
   ),
 });

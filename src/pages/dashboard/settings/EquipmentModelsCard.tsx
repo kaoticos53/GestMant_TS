@@ -1,6 +1,11 @@
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { Card, CardContent } from "@/components/ui/card";
 import { TablePagination } from "@/components/TablePagination";
 import { EquipmentModelDialog } from "./EquipmentModelDialog";
+import { ModelSpecsTemplateDialog } from "./modelDialog/ModelSpecsTemplateDialog";
 import { EquipmentModelsHeader } from "./equipmentModels/components/EquipmentModelsHeader";
 import { EquipmentModelsSearchBar } from "./equipmentModels/components/EquipmentModelsSearchBar";
 import { EquipmentModelsEmptyState } from "./equipmentModels/components/EquipmentModelsEmptyState";
@@ -34,6 +39,12 @@ export function EquipmentModelsCard() {
     handleConfirmDelete,
   } = useEquipmentModelsState();
 
+  const myPermissions = useQuery(api.permissions.myPermissions);
+  const canDesignTemplate = Boolean(
+    myPermissions?.grants?.manageIncidents || myPermissions?.grants?.decideRequests,
+  );
+  const [designerModel, setDesignerModel] = useState<Doc<"equipmentModels"> | null>(null);
+
   return (
     <Card className="border-border/70 shadow-xs">
       <EquipmentModelsHeader onOpenCreate={handleOpenCreate} />
@@ -59,6 +70,7 @@ export function EquipmentModelsCard() {
               page={paging.page}
               onOpenEdit={handleOpenEdit}
               onOpenDelete={setDeletingModel}
+              onOpenDesigner={canDesignTemplate ? setDesignerModel : undefined}
             />
 
             <TablePagination
@@ -88,6 +100,14 @@ export function EquipmentModelsCard() {
         isDeleting={isDeleting}
         onClose={() => setDeletingModel(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ModelSpecsTemplateDialog
+        open={designerModel !== null}
+        onOpenChange={(open) => {
+          if (!open) setDesignerModel(null);
+        }}
+        model={designerModel}
       />
     </Card>
   );

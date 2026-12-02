@@ -1,0 +1,747 @@
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import {
+  MAX_REPEATER_DEPTH,
+  PATTERN_PRESETS,
+  slugifyFieldKey,
+  type FormDataFieldDefinition,
+  type FormFieldDefinition,
+  type FormScalarFieldType,
+  type FormSelectOption,
+  type FormVisibilityOperator,
+  type IpVersionOption,
+  type MacSeparator,
+} from "@/lib/formDesigner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { createFormField, createScalarField, SCALAR_FIELD_TYPES } from "./helpers";
+
+export interface FieldInspectorProps {
+  field: FormFieldDefinition | null;
+  allFields: FormFieldDefinition[];
+  onChange: (updated: FormFieldDefinition) => void;
+}
+
+function OptionsEditor({
+  options,
+  onChange,
+}: {
+  options: FormSelectOption[];
+  onChange: (next: FormSelectOption[]) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="text-xs">Opciones</Label>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 text-[11px]"
+          onClick={() => {
+            const idx = options.length + 1;
+            onChange([...options, { value: `opcion_${idx}`, label: `Opción ${idx}` }]);
+          }}
+        >
+          <Plus className="h-3 w-3 mr-1" />
+          Añadir
+        </Button>
+      </div>
+      <div className="space-y-1.5">
+        {options.map((opt, idx) => (
+          <div key={idx} className="flex items-center gap-1.5">
+            <Input
+              className="h-7 text-xs"
+              placeholder="Etiqueta"
+              value={opt.label}
+              onChange={(e) => {
+                const label = e.target.value;
+                const next = options.map((o, i) =>
+                  i === idx ? { ...o, label, value: slugifyFieldKey(label, `op_${idx + 1}`) } : o,
+                );
+                onChange(next);
+              }}
+            />
+            <Input
+              className="h-7 text-xs font-mono w-28 shrink-0"
+              placeholder="valor"
+              value={opt.value}
+              onChange={(e) => {
+                const next = options.map((o, i) => (i === idx ? { ...o, value: e.target.value } : o));
+                onChange(next);
+              }}
+            />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-destructive shrink-0"
+              disabled={options.length <= 1}
+              onClick={() => onChange(options.filter((_, i) => i !== idx))}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RepeaterSubFieldsEditor({
+  subFields,
+  onChange,
+  depth = 1,
+}: {
+  subFields: FormDataFieldDefinition[];
+  onChange: (next: FormDataFieldDefinition[]) => void;
+  depth?: number;
+}) {
+  const canNestRepeater = depth < MAX_REPEATER_DEPTH;
+
+  const moveSub = (from: number, to: number) => {
+    if (to < 0 || to >= subFields.length || from === to) return;
+    const next = [...subFields];
+    const [moved] = next.splice(from, 1);
+    if (!moved) return;
+    next.splice(to, 0, moved);
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-2 pt-2 border-t">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <Label className="text-xs font-semibold">
+          {depth > 1 ? `Sub-campos (nivel ${depth})` : "Campos de cada fila"}
+        </Label>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 text-[11px]"
+            onClick={() => {
+              const keys = new Set(subFields.map((s) => s.key));
+              onChange([...subFields, createScalarField("text", keys, "Campo")]);
+            }}
+          >
+            <Plus className="h-3 w-3 mr-1" />
+            Campo
+          </Button>
+          {canNestRepeater ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 text-[11px]"
+              onClick={() => {
+                const keys = new Set(subFields.map((s) => s.key));
+                const nested = createFormField("repeater", keys);
+                if (nested.type === "repeater") {
+                  onChange([...subFields, nested]);
+                }
+              }}
+            >
+              <Plus className="h-3 w-3 mr-1" />
+              Sub-tabla
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      <div className="space-y-2">
+        {subFields.map((sub, idx) => (
+          <div key={sub.id} className="rounded border p-2 space-y-2 bg-muted/20">
+            <div className="flex items-center gap-1">
+              <Input
+                className="h-7 text-xs flex-1 min-w-0"
+                value={sub.label}
+                placeholder="Etiqueta"
+                onChange={(e) => {
+                  const label = e.target.value;
+                  onChange(
+                    subFields.map((s, i) => (i === idx ? { ...s, label } : s)),
+                  );
+                }}
+              />
+              <Select
+                value={sub.type}
+                onValueChange={(nextType: FormScalarFieldType | "repeater") => {
+                  const keys = new Set(subFields.filter((_, i) => i !== idx).map((s) => s.key));
+                  const rebuilt: FormDataFieldDefinition =
+                    nextType === "repeater"
+                      ? (createFormField("repeater", keys) as FormDataFieldDefinition)
+                      : createScalarField(nextType, keys, sub.label);
+                  rebuilt.id = sub.id;
+                  rebuilt.key = sub.key;
+                  rebuilt.label = sub.label;
+                  rebuilt.required = sub.required;
+                  onChange(subFields.map((s, i) => (i === idx ? rebuilt : s)));
+                }}
+              >
+                <SelectTrigger className="h-7 text-xs w-28 shrink-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SCALAR_FIELD_TYPES.map((t) => (
+                    <SelectItem key={t.type} value={t.type}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                  {canNestRepeater ? (
+                    <SelectItem value="repeater">Sub-tabla</SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-6 shrink-0"
+                disabled={idx === 0}
+                onClick={() => moveSub(idx, idx - 1)}
+              >
+                <ArrowUp className="h-3 w-3" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-6 shrink-0"
+                disabled={idx === subFields.length - 1}
+                onClick={() => moveSub(idx, idx + 1)}
+              >
+                <ArrowDown className="h-3 w-3" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-6 text-destructive shrink-0"
+                disabled={subFields.length <= 1}
+                onClick={() => onChange(subFields.filter((_, i) => i !== idx))}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <Input
+                className="h-6 text-[11px] font-mono"
+                value={sub.key}
+                placeholder="clave_json"
+                onChange={(e) =>
+                  onChange(
+                    subFields.map((s, i) =>
+                      i === idx ? { ...s, key: e.target.value } : s,
+                    ),
+                  )
+                }
+              />
+              <label className="flex items-center gap-1 shrink-0 cursor-pointer">
+                <Switch
+                  checked={Boolean(sub.required)}
+                  onCheckedChange={(req) =>
+                    onChange(
+                      subFields.map((s, i) => (i === idx ? { ...s, required: req } : s)),
+                    )
+                  }
+                />
+                <span>Oblig.</span>
+              </label>
+            </div>
+            {sub.type === "number" ? (
+              <div className="grid grid-cols-3 gap-1.5">
+                <Input
+                  type="number"
+                  className="h-6 text-[11px]"
+                  placeholder="Mín"
+                  value={sub.min ?? ""}
+                  onChange={(e) =>
+                    onChange(
+                      subFields.map((s, i) =>
+                        i === idx && s.type === "number"
+                          ? { ...s, min: e.target.value === "" ? undefined : Number(e.target.value) }
+                          : s,
+                      ),
+                    )
+                  }
+                />
+                <Input
+                  type="number"
+                  className="h-6 text-[11px]"
+                  placeholder="Máx"
+                  value={sub.max ?? ""}
+                  onChange={(e) =>
+                    onChange(
+                      subFields.map((s, i) =>
+                        i === idx && s.type === "number"
+                          ? { ...s, max: e.target.value === "" ? undefined : Number(e.target.value) }
+                          : s,
+                      ),
+                    )
+                  }
+                />
+                <Input
+                  className="h-6 text-[11px]"
+                  placeholder="Unidad"
+                  value={sub.unit ?? ""}
+                  onChange={(e) =>
+                    onChange(
+                      subFields.map((s, i) =>
+                        i === idx && s.type === "number"
+                          ? { ...s, unit: e.target.value || undefined }
+                          : s,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            ) : null}
+            {sub.type === "select" || sub.type === "multiselect" ? (
+              <OptionsEditor
+                options={sub.options}
+                onChange={(opts) =>
+                  onChange(
+                    subFields.map((s, i) =>
+                      i === idx && (s.type === "select" || s.type === "multiselect")
+                        ? { ...s, options: opts }
+                        : s,
+                    ),
+                  )
+                }
+              />
+            ) : null}
+            {sub.type === "repeater" ? (
+              <RepeaterSubFieldsEditor
+                subFields={sub.fields}
+                depth={depth + 1}
+                onChange={(nestedFields) =>
+                  onChange(
+                    subFields.map((s, i) =>
+                      i === idx && s.type === "repeater"
+                        ? { ...s, fields: nestedFields }
+                        : s,
+                    ),
+                  )
+                }
+              />
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function FieldInspector({ field, allFields, onChange }: FieldInspectorProps) {
+  if (!field) {
+    return (
+      <div className="h-full flex items-center justify-center text-center p-4 text-xs text-muted-foreground">
+        Selecciona un campo del lienzo para editar su etiqueta, clave JSON, validaciones y reglas.
+      </div>
+    );
+  }
+
+  if (field.type === "section") {
+    return (
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <Label className="text-xs">Título de la sección</Label>
+          <Input
+            value={field.label}
+            onChange={(e) => onChange({ ...field, label: e.target.value })}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Descripción (opcional)</Label>
+          <Textarea
+            rows={2}
+            value={field.description ?? ""}
+            onChange={(e) => onChange({ ...field, description: e.target.value || undefined })}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const otherDataFields = allFields.filter((f) => f.type !== "section" && f.id !== field.id);
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="space-y-1">
+        <Label className="text-xs">Etiqueta visible</Label>
+        <Input
+          value={field.label}
+          onChange={(e) => onChange({ ...field, label: e.target.value })}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs">Clave JSON</Label>
+          <button
+            type="button"
+            className="text-[11px] text-primary hover:underline"
+            onClick={() => onChange({ ...field, key: slugifyFieldKey(field.label, field.key) })}
+          >
+            Generar desde etiqueta
+          </button>
+        </div>
+        <Input
+          className="font-mono text-xs"
+          value={field.key}
+          onChange={(e) => onChange({ ...field, key: e.target.value })}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 pt-1">
+        <label className="flex items-center justify-between rounded border px-2.5 py-1.5 cursor-pointer">
+          <span>Obligatorio</span>
+          <Switch
+            checked={Boolean(field.required)}
+            onCheckedChange={(required) => onChange({ ...field, required })}
+          />
+        </label>
+        <div className="space-y-1">
+          <Select
+            value={field.width ?? "full"}
+            onValueChange={(width: "full" | "half") => onChange({ ...field, width })}
+          >
+            <SelectTrigger className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="full">Ancho completo</SelectItem>
+              <SelectItem value="half">Media columna</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-xs">Texto de ayuda</Label>
+        <Input
+          value={field.helpText ?? ""}
+          placeholder="Instrucción breve para el técnico"
+          onChange={(e) => onChange({ ...field, helpText: e.target.value || undefined })}
+        />
+      </div>
+
+      {field.type === "number" ? (
+        <div className="space-y-2 pt-2 border-t">
+          <Label className="text-xs font-semibold">Reglas numéricas</Label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-[11px]">Mínimo</Label>
+              <Input
+                type="number"
+                className="h-7 text-xs"
+                value={field.min ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    min: e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label className="text-[11px]">Máximo</Label>
+              <Input
+                type="number"
+                className="h-7 text-xs"
+                value={field.max ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    max: e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label className="text-[11px]">Decimales máx.</Label>
+              <Input
+                type="number"
+                min={0}
+                max={6}
+                className="h-7 text-xs"
+                value={field.decimals ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    decimals: e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label className="text-[11px]">Unidad</Label>
+              <Input
+                className="h-7 text-xs"
+                placeholder="W, V, Hz..."
+                value={field.unit ?? ""}
+                onChange={(e) => onChange({ ...field, unit: e.target.value || undefined })}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {field.type === "text" || field.type === "textarea" ? (
+        <div className="space-y-2 pt-2 border-t">
+          <Label className="text-xs font-semibold">Validación de texto</Label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-[11px]">Long. mínima</Label>
+              <Input
+                type="number"
+                min={0}
+                className="h-7 text-xs"
+                value={field.minLength ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    minLength: e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <div>
+              <Label className="text-[11px]">Long. máxima</Label>
+              <Input
+                type="number"
+                min={1}
+                className="h-7 text-xs"
+                value={field.maxLength ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    maxLength: e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+          </div>
+          {field.type === "text" ? (
+            <div className="space-y-1.5">
+              <Label className="text-[11px]">Formato / Patrón (Regex)</Label>
+              <Select
+                value="__custom__"
+                onValueChange={(presetId) => {
+                  const preset = PATTERN_PRESETS.find((p) => p.id === presetId);
+                  if (preset) {
+                    onChange({
+                      ...field,
+                      pattern: preset.pattern,
+                      patternMessage: preset.message,
+                    });
+                  }
+                }}
+              >
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue placeholder="Aplicar patrón común..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__custom__">Patrón personalizado...</SelectItem>
+                  {PATTERN_PRESETS.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                className="h-7 font-mono text-[11px]"
+                placeholder="Expresión regular opcional"
+                value={field.pattern ?? ""}
+                onChange={(e) => onChange({ ...field, pattern: e.target.value || undefined })}
+              />
+              {field.pattern ? (
+                <Input
+                  className="h-7 text-[11px]"
+                  placeholder="Mensaje si falla el patrón"
+                  value={field.patternMessage ?? ""}
+                  onChange={(e) =>
+                    onChange({ ...field, patternMessage: e.target.value || undefined })
+                  }
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {field.type === "ip" ? (
+        <div className="space-y-2 pt-2 border-t">
+          <Label className="text-xs font-semibold">Validación de dirección IP</Label>
+          <div className="space-y-1">
+            <Label className="text-[11px]">Versión admitida</Label>
+            <Select
+              value={field.ipVersion ?? "ipv4"}
+              onValueChange={(ipVersion: IpVersionOption) =>
+                onChange({ ...field, ipVersion })
+              }
+            >
+              <SelectTrigger className="h-7 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ipv4">Solo IPv4</SelectItem>
+                <SelectItem value="ipv6">Solo IPv6</SelectItem>
+                <SelectItem value="both">IPv4 e IPv6</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="flex items-center justify-between rounded border px-2.5 py-1.5 cursor-pointer">
+            <span>Permitir máscara CIDR (/24)</span>
+            <Switch
+              checked={Boolean(field.allowCidr)}
+              onCheckedChange={(allowCidr) => onChange({ ...field, allowCidr })}
+            />
+          </label>
+        </div>
+      ) : null}
+
+      {field.type === "mac" ? (
+        <div className="space-y-2 pt-2 border-t">
+          <Label className="text-xs font-semibold">Formato de dirección MAC</Label>
+          <div className="space-y-1">
+            <Label className="text-[11px]">Separador al normalizar</Label>
+            <Select
+              value={field.separator ?? ":"}
+              onValueChange={(separator: MacSeparator) =>
+                onChange({ ...field, separator })
+              }
+            >
+              <SelectTrigger className="h-7 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value=":">Dos puntos (AA:BB:CC:DD:EE:FF)</SelectItem>
+                <SelectItem value="-">Guiones (AA-BB-CC-DD-EE-FF)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+
+      {field.type === "select" || field.type === "multiselect" ? (
+        <div className="pt-2 border-t">
+          <OptionsEditor
+            options={field.options}
+            onChange={(options) => onChange({ ...field, options })}
+          />
+        </div>
+      ) : null}
+
+      {field.type === "repeater" ? (
+        <RepeaterSubFieldsEditor
+          subFields={field.fields}
+          onChange={(fields) => onChange({ ...field, fields })}
+        />
+      ) : null}
+
+      {otherDataFields.length > 0 ? (
+        <div className="space-y-2 pt-2 border-t">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-semibold">Visibilidad condicional</Label>
+            <Switch
+              checked={Boolean(field.visibleWhen)}
+              onCheckedChange={(enabled) => {
+                if (!enabled) {
+                  onChange({ ...field, visibleWhen: undefined });
+                } else {
+                  const first = otherDataFields[0]!;
+                  onChange({
+                    ...field,
+                    visibleWhen: {
+                      fieldKey: first.key,
+                      operator: "isTruthy",
+                    },
+                  });
+                }
+              }}
+            />
+          </div>
+          {field.visibleWhen ? (
+            <div className="space-y-1.5 rounded border p-2 bg-muted/20">
+              <Select
+                value={field.visibleWhen.fieldKey}
+                onValueChange={(fieldKey) =>
+                  onChange({
+                    ...field,
+                    visibleWhen: { ...field.visibleWhen!, fieldKey },
+                  })
+                }
+              >
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {otherDataFields.map((f) => (
+                    <SelectItem key={f.id} value={f.key}>
+                      {f.label} ({f.key})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={field.visibleWhen.operator}
+                onValueChange={(operator: FormVisibilityOperator) =>
+                  onChange({
+                    ...field,
+                    visibleWhen: { ...field.visibleWhen!, operator },
+                  })
+                }
+              >
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="isTruthy">Tiene valor / Activado</SelectItem>
+                  <SelectItem value="equals">Es igual a</SelectItem>
+                  <SelectItem value="notEquals">Es distinto de</SelectItem>
+                </SelectContent>
+              </Select>
+              {field.visibleWhen.operator !== "isTruthy" ? (
+                <Input
+                  className="h-7 text-xs"
+                  placeholder="Valor esperado (ej. true, 4k...)"
+                  value={
+                    field.visibleWhen.value === undefined
+                      ? ""
+                      : String(field.visibleWhen.value)
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const coerced =
+                      raw === "true"
+                        ? true
+                        : raw === "false"
+                          ? false
+                          : raw !== "" && !Number.isNaN(Number(raw))
+                            ? Number(raw)
+                            : raw;
+                    onChange({
+                      ...field,
+                      visibleWhen: { ...field.visibleWhen!, value: coerced },
+                    });
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -402,6 +402,15 @@ const schema = defineSchema({
     defaultSupplier: v.optional(v.string()), // proveedor habitual
     supplierId: v.optional(v.id("catalogs")),
     description: v.optional(v.string()), // especificaciones generales o notas técnicas
+    specsTemplate: v.optional(
+      v.object({
+        version: v.number(),
+        layout: v.union(v.literal(1), v.literal(2)),
+        fieldsJson: v.string(),
+        updatedAt: v.number(),
+        updatedBy: v.optional(v.string()),
+      }),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -442,6 +451,14 @@ const schema = defineSchema({
         loanedAt: v.number(),
         expectedReturnAt: v.optional(v.number()),
         notes: v.optional(v.string()),
+      }),
+    ),
+    customSpecs: v.optional(
+      v.object({
+        templateVersion: v.number(),
+        valuesJson: v.string(),
+        updatedAt: v.number(),
+        updatedBy: v.optional(v.string()),
       }),
     ),
     createdAt: v.number(),

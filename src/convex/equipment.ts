@@ -23,6 +23,12 @@ import {
   recordStockMovement,
 } from "./_inventory/movements";
 import { syncEquipmentOperationalState } from "./_inventory/equipmentState";
+import {
+  validateDynamicForm,
+  type FormFieldDefinition,
+  type FormTemplate,
+  type FormValues,
+} from "../lib/formDesigner";
 import { resolveCatalogId } from "./_catalogs/resolve";
 import {
   adjustDashboardStats,
@@ -887,4 +893,79 @@ export const relatedSummary = query({
 
     return { compatible, requests, incidents };
   },
+});
+
+const saveCustomSpecsArgs = {
+  id: v.id("equipment"),
+  valuesJson: v.string(),
+};
+
+/** Guardar la ficha técnica dinámica (JSON validado contra la plantilla del modelo). */
+export const saveCustomSpecs = mutation({
+  args: saveCustomSpecsArgs,
+  handler: secureMutation(
+    {
+      capability: "manageEquipment",
+      identityMessage: identityNotice(
+        "Debes iniciar sesión con una cuenta registrada para gestionar los equipos.",
+      ),
+      denyMessage:
+        "No tienes permisos para gestionar los equipos. Revisa la configuración de tu rol con el administrador.",
+    },
+    saveCustomSpecsArgs,
+    async (ctx, args, actor) => {
+      const item = await ctx.db.get(args.id);
+      if (!item) throw new ConvexError("El equipo ya no existe.");
+
+      let parsedValues: FormValues;
+      try {
+        const raw = JSON.parse(args.valuesJson) as unknown;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          throw new Error("Formato inválido");
+        }
+        parsedValues = raw as FormValues;
+      } catch {
+        throw new ConvexError("Los datos de la ficha técnica no son un JSON válido.");
+      }
+
+      const model = item.modelId ? await ctx.db.get(item.modelId) : null;
+      let templateVersion = item.customSpecs?.templateVersion ?? 0;
+      let cleanValues: FormValues = parsedValues;
+
+      if (model?.specsTemplate) {
+        let fields: FormFieldDefinition[] = [];
+        try {
+          fields = JSON.parse(model.specsTemplate.fieldsJson) as FormFieldDefinition[];
+        } catch {
+          throw new ConvexError("La plantilla del modelo está dañada.");
+        }
+        const template: FormTemplate = {
+          version: model.specsTemplate.version,
+          layout: model.specsTemplate.layout,
+          fields,
+        };
+        const validation = validateDynamicForm(template, parsedValues);
+        if (!validation.ok) {
+          const firstError = Object.values(validation.errors)[0];
+          throw new ConvexError(firstError ?? "Revisa los campos de la ficha técnica.");
+        }
+        cleanValues = validation.cleanValues;
+        templateVersion = model.specsTemplate.version;
+      }
+
+      const now = Date.now();
+      const updatedBy = actor.name?.trim() || actor.email?.trim() || "Taller";
+      await ctx.db.patch(args.id, {
+        customSpecs: {
+          templateVersion,
+          valuesJson: JSON.stringify(cleanValues),
+          updatedAt: now,
+          updatedBy,
+        },
+        updatedAt: now,
+      });
+      await scheduleWorkshopMemorySync(ctx, "equipment", args.id);
+      return { templateVersion };
+    },
+  ),
 });

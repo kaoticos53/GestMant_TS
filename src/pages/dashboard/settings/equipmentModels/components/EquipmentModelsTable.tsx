@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Cpu,
+  FileSpreadsheet,
   Package,
   Pencil,
   Trash2,
@@ -33,6 +34,7 @@ export interface EquipmentModelsTableProps {
   page: number;
   onOpenEdit: (model: EquipmentModelDoc) => void;
   onOpenDelete: (model: EquipmentModelDoc) => void;
+  onOpenDesigner?: (model: EquipmentModelDoc) => void;
 }
 
 export function EquipmentModelsTable({
@@ -45,6 +47,7 @@ export function EquipmentModelsTable({
   page,
   onOpenEdit,
   onOpenDelete,
+  onOpenDesigner,
 }: EquipmentModelsTableProps) {
   return (
     <>
@@ -193,6 +196,28 @@ export function EquipmentModelsTable({
                 </TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">
+                    {onOpenDesigner ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`size-8 ${
+                          item.specsTemplate
+                            ? "text-primary hover:text-primary"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                        onClick={() => onOpenDesigner(item)}
+                        aria-label={`Diseñar ficha técnica de ${item.model}`}
+                        title={
+                          item.specsTemplate
+                            ? `Diseñar ficha técnica (v${item.specsTemplate.version})`
+                            : `Diseñar ficha técnica de ${item.model}`
+                        }
+                      >
+                        <FileSpreadsheet className="size-4" />
+                      </Button>
+                    ) : null}
+
                     <Button
                       type="button"
                       variant="ghost"
