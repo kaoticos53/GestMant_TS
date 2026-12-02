@@ -97,10 +97,7 @@ export function useEquipmentForm({
     dateToInput(item?.decommissionDate),
   );
   const [intervalDays, setIntervalDays] = useState(() => {
-    const days =
-      item?.maintenanceIntervalDays ??
-      initialValues?.maintenanceIntervalDays ??
-      initialTemplate?.maintenanceIntervalDays;
+    const days = item?.maintenanceIntervalDays ?? initialValues?.maintenanceIntervalDays;
     return days !== undefined ? String(days) : "";
   });
   const [busy, setBusy] = useState(false);
@@ -139,10 +136,7 @@ export function useEquipmentForm({
     if (template.supplier && (force || !supplier.trim())) {
       setSupplier(template.supplier);
     }
-    if (
-      template.maintenanceIntervalDays !== undefined &&
-      (force || !intervalDays.trim())
-    ) {
+    if (force && template.maintenanceIntervalDays !== undefined) {
       setIntervalDays(String(template.maintenanceIntervalDays));
     }
     if (template.description && (force || !description.trim())) {
