@@ -33,7 +33,7 @@ services:
       - default
       - cloudflare_tunnel
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 30s
       start_period: 5s
       retries: 5
