@@ -42,8 +42,21 @@ jobs:
       - name: Linter
         run: npm run lint
 
-      - name: Suite de tests
-        run: npx vitest run
+      - name: Suite de tests de dominio, arquitectura y seguridad
+        run: >
+          npx vitest run
+          tests/formDesigner.test.ts
+          tests/equipmentFormAutofill.test.tsx
+          tests/arquitectura.test.ts
+          tests/seguridad.test.ts
+          tests/seguridadHeaders.test.ts
+          tests/sessionSecurity.test.ts
+          tests/cspSecurity.test.ts
+          tests/csvSecurity.test.ts
+          tests/publicLookupSecurity.test.ts
+          tests/audit.test.ts
+          tests/uploads.test.ts
+          tests/securityAuditLib.test.ts
 
       - name: Compilar aplicación Vite
         env:

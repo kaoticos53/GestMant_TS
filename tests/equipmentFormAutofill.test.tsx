@@ -113,7 +113,12 @@ describe("la ficha del equipo nuevo", () => {
     expect(campo("eq-name")).toBe("Cámara de estudio");
     expect(campo("eq-brand")).toBe("Sony");
     expect(campo("eq-supplier")).toBe("Sony España");
-    expect(campo("eq-interval")).toBe("180");
+    expect(campo("eq-interval")).toBeUndefined();
+    expect(
+      document
+        .querySelector("#eq-preventive-toggle")
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
     // Y el código libre que propone el taller se ve sin escribirlo.
     expect(campo("eq-code")).toBe("EQ-004");
     expect(campo("eq-serial")).toBe("FX888D-2505");
@@ -161,7 +166,12 @@ describe("la ficha del equipo nuevo", () => {
     expect(campo("eq-name")).toBe("");
     expect(campo("eq-brand")).toBe("");
     expect(campo("eq-supplier")).toBe("");
-    expect(campo("eq-interval")).toBe("");
+    expect(campo("eq-interval")).toBeUndefined();
+    expect(
+      document
+        .querySelector("#eq-preventive-toggle")
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
     expect(campo("eq-code")).toBe("EQ-004");
   });
 });
