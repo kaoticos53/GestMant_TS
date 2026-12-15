@@ -95,7 +95,7 @@ services:
       # apartado «sin dominio» de la guía: la API también tiene que salir).
       - "127.0.0.1:8080:80"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 30s
       start_period: 5s
       retries: 5
