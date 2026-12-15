@@ -119,6 +119,7 @@ export function useWorkshopBackupController() {
       setExportPassphrase("");
       setExportRepeat("");
     } catch (error) {
+      console.error("[backup] Error al leer el archivo:", error);
       toast.error(getErrorMessage(error));
     } finally {
       setExporting(false);
@@ -151,6 +152,7 @@ export function useWorkshopBackupController() {
         );
       }
     } catch (error) {
+      console.error("[backup] Error al leer el archivo:", error);
       toast.error(getErrorMessage(error));
     } finally {
       if (fileInputRef.current) {
@@ -183,6 +185,7 @@ export function useWorkshopBackupController() {
         );
       }
     } catch (error) {
+      console.error("[backup] Error al leer el archivo:", error);
       toast.error(getErrorMessage(error));
     } finally {
       setUnlocking(false);
@@ -207,6 +210,7 @@ export function useWorkshopBackupController() {
       );
       resetPending();
     } catch (error) {
+      console.error("[backup] Error al leer el archivo:", error);
       toast.error(getErrorMessage(error));
     } finally {
       restoreInFlight.current = false;
@@ -224,6 +228,7 @@ export function useWorkshopBackupController() {
       );
       setUndoOpen(false);
     } catch (error) {
+      console.error("[backup] Error al leer el archivo:", error);
       toast.error(getErrorMessage(error));
     } finally {
       setUndoing(false);
