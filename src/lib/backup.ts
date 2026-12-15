@@ -161,8 +161,9 @@ export function backupManifest(
 }
 
 const STORAGE_ADDRESS_IN_TEXT = /\/api\/storage\/([A-Za-z0-9_-]+)/g;
-const BASE64_RE =
-  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+// Evita grupos repetitivos `(?:...{4})*` que desbordan la pila de llamadas
+// del motor RegExp en archivos base64 grandes; `length % 4 === 0` ya valida múltiplos de 4.
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
  * Los archivos del almacén que citan las filas de una copia. Se buscan tanto
@@ -264,7 +265,7 @@ export function decodeBackupFile(data: string): Uint8Array<ArrayBuffer> {
 /** Representa los bytes de un archivo para el bloque `files` de la copia. */
 export function encodeBackupFile(bytes: Uint8Array): string {
   let binary = "";
-  const chunk = 0x8000;
+  const chunk = 0x2000;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }

@@ -6,6 +6,7 @@ import {
   BACKUP_TABLES,
   BACKUP_VERSION,
   backupManifest,
+  encodeBackupFile,
   estimateRestoreSeconds,
   parseWorkshopBackup,
   remapBackupDocument,
@@ -197,5 +198,38 @@ describe("Backup y Restauración (Dominio puro)", () => {
     expect(restoreSizeLevel(3_000)).toBe("slow");
     expect(restoreSizeLevel(5_999)).toBe("slow");
     expect(restoreSizeLevel(6_000)).toBe("very-slow");
+  });
+
+  it("valida archivos base64 grandes (>2 MB) sin desbordar la pila", () => {
+    const bigBytes = new Uint8Array(2 * 1024 * 1024);
+    bigBytes.fill(0x41);
+    const data = encodeBackupFile(bigBytes);
+    const payload = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: Date.now(),
+      exportedBy: "Admin",
+      tables: Object.fromEntries(BACKUP_TABLES.map((t) => [t, []])),
+      files: [
+        {
+          storageId: "kg2_big_pdf",
+          contentType: "application/pdf",
+          size: bigBytes.length,
+          data,
+        },
+      ],
+      manifest: {
+        totalRecords: 0,
+        tableCounts: Object.fromEntries(BACKUP_TABLES.map((t) => [t, 0])),
+        fileCount: 1,
+        fileBytes: bigBytes.length,
+      },
+    };
+    const parsed = parseWorkshopBackup(JSON.stringify(payload));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.summary.fileCount).toBe(1);
+      expect(parsed.summary.fileBytes).toBe(bigBytes.length);
+    }
   });
 });
