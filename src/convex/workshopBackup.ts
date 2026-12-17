@@ -189,6 +189,119 @@ const batchArgs = {
   storageIdMapJson: v.optional(v.string()),
 };
 
+function normalizeOptionalUserField(
+  ctx: MutationCtx,
+  obj: Record<string, unknown>,
+  field: string,
+): void {
+  const value = obj[field];
+  if (typeof value === "string" && ctx.db.normalizeId("users", value) === null) {
+    delete obj[field];
+  }
+}
+
+function normalizeRequiredUserField(
+  ctx: MutationCtx,
+  obj: Record<string, unknown>,
+  field: string,
+  fallbackUserId: Id<"users">,
+): void {
+  const value = obj[field];
+  if (typeof value === "string" && ctx.db.normalizeId("users", value) === null) {
+    obj[field] = String(fallbackUserId);
+  }
+}
+
+function sanitizeCrossDeploymentRefs(
+  ctx: MutationCtx,
+  table: BackupTableName,
+  doc: Record<string, unknown>,
+  actorUserId: Id<"users">,
+): boolean {
+  if (table === "incidentDocumentLog") {
+    if (
+      typeof doc.documentId !== "string" ||
+      ctx.db.normalizeId("incidentDocuments", doc.documentId) === null
+    ) {
+      return false;
+    }
+    normalizeRequiredUserField(ctx, doc, "byId", actorUserId);
+    return true;
+  }
+
+  if (table === "mailShares") {
+    normalizeRequiredUserField(ctx, doc, "sharedBy", actorUserId);
+    normalizeOptionalUserField(ctx, doc, "contentPurgedBy");
+    return true;
+  }
+
+  if (table === "incidents") {
+    normalizeOptionalUserField(ctx, doc, "assigneeId");
+    normalizeOptionalUserField(ctx, doc, "workshopAssigneeId");
+    if (
+      doc.externalRepair &&
+      typeof doc.externalRepair === "object" &&
+      !Array.isArray(doc.externalRepair)
+    ) {
+      const ext = doc.externalRepair as Record<string, unknown>;
+      normalizeRequiredUserField(ctx, ext, "sentById", actorUserId);
+      normalizeOptionalUserField(ctx, ext, "receivedById");
+    }
+    if (Array.isArray(doc.lifecycleNotes)) {
+      for (const note of doc.lifecycleNotes) {
+        if (note && typeof note === "object" && !Array.isArray(note)) {
+          normalizeOptionalUserField(
+            ctx,
+            note as Record<string, unknown>,
+            "authorId",
+          );
+        }
+      }
+    }
+    if (Array.isArray(doc.documents)) {
+      doc.documents = doc.documents.filter(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          !Array.isArray(entry) &&
+          typeof (entry as Record<string, unknown>)._id === "string" &&
+          ctx.db.normalizeId(
+            "incidentDocuments",
+            (entry as Record<string, unknown>)._id as string,
+          ) !== null,
+      );
+    }
+    return true;
+  }
+
+  if (table === "partRequests") {
+    normalizeOptionalUserField(ctx, doc, "requesterId");
+  } else if (table === "receptions") {
+    normalizeOptionalUserField(ctx, doc, "updatedBy");
+  } else if (table === "manuals") {
+    normalizeOptionalUserField(ctx, doc, "authorId");
+    if (Array.isArray(doc.history)) {
+      for (const entry of doc.history) {
+        if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          normalizeOptionalUserField(
+            ctx,
+            entry as Record<string, unknown>,
+            "byId",
+          );
+        }
+      }
+    }
+  } else if (table === "stockMovements" || table === "equipmentMovements") {
+    normalizeOptionalUserField(ctx, doc, "actorId");
+  } else if (table === "notifications") {
+    normalizeRequiredUserField(ctx, doc, "userId", actorUserId);
+  } else if (table === "messages") {
+    normalizeRequiredUserField(ctx, doc, "senderId", actorUserId);
+    normalizeRequiredUserField(ctx, doc, "recipientId", actorUserId);
+  }
+  return true;
+}
+
 /**
  * Inserta un lote de filas de una copia remapeando sus referencias. Es el único
  * camino que escribe una restauración: la comprobación previa lo recorre igual y
@@ -227,10 +340,9 @@ async function insertBackupRows(
         });
         continue;
       }
-      const insertedId = await ctx.db.insert(
-        "mailShares",
-        restoreMailShareRow(rawRow, destinationId) as never,
-      );
+      const mailDoc = restoreMailShareRow(rawRow, destinationId);
+      sanitizeCrossDeploymentRefs(ctx, "mailShares", mailDoc, userId);
+      const insertedId = await ctx.db.insert("mailShares", mailDoc as never);
       if (oldId) {
         idMap.set(oldId, String(insertedId));
         createdPairs.push({ oldId, newId: String(insertedId) });
@@ -239,6 +351,9 @@ async function insertBackupRows(
     }
 
     const doc = remapBackupDocument(table, rawRow, idMap, storageIdMap);
+    if (!sanitizeCrossDeploymentRefs(ctx, table, doc, userId)) {
+      continue;
+    }
     const insertedId = await ctx.db.insert(table as TableNames, doc as never);
     if (oldId) {
       idMap.set(oldId, String(insertedId));
