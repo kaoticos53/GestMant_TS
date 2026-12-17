@@ -3,11 +3,15 @@ import type { Id } from "@/convex/_generated/dataModel";
 import {
   BACKUP_UNDO_WINDOW_MS,
   RESTORE_CONFIRM_WORD,
+  backupManifest,
   decodeBackupFile,
+  encodeBackupFile,
   estimateRestoreSeconds,
   parseWorkshopBackup,
   restoreSizeLevel,
+  type BackupFile,
   type BackupSummary,
+  type WorkshopBackupPayload,
 } from "@/lib/backup";
 import {
   MIN_BACKUP_PASSPHRASE,
@@ -107,11 +111,32 @@ export function useWorkshopBackupController() {
     }
     setExporting(true);
     try {
-      const result = await exportBackup({});
-      const protectedText = await protectBackup(
-        result.rawJson,
-        exportPassphrase,
-      );
+      const result = await exportBackup({ fileMode: "urls" });
+      let rawJson = result.rawJson;
+      if (result.fileDescriptors && result.fileDescriptors.length > 0) {
+        const files: BackupFile[] = [];
+        for (const descriptor of result.fileDescriptors) {
+          const response = await fetch(descriptor.url);
+          if (!response.ok) {
+            throw new Error(
+              "No se pudo descargar uno de los archivos adjuntos para la copia.",
+            );
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          files.push({
+            storageId: descriptor.storageId,
+            contentType:
+              response.headers.get("Content-Type") || descriptor.contentType,
+            size: bytes.byteLength,
+            data: encodeBackupFile(bytes),
+          });
+        }
+        const payload = JSON.parse(rawJson) as WorkshopBackupPayload;
+        payload.files = files;
+        payload.manifest = backupManifest(payload.tables, files);
+        rawJson = JSON.stringify(payload);
+      }
+      const protectedText = await protectBackup(rawJson, exportPassphrase);
       downloadBackupFile(protectedText, result.summary.exportedAt);
       toast.success(
         `Copia cifrada y comprimida descargada (${result.summary.totalRecords} registros${

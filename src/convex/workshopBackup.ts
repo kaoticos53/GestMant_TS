@@ -16,12 +16,14 @@ import {
 } from "../lib/backup";
 import {
   EMPTY_STORAGE_ID_RESOLVER,
+  collectBackupFileDescriptors,
   collectBackupFiles,
   discardStoredFiles,
   readBatch,
   restoreTable,
   storeBackupFiles,
   walkChunks,
+  type BackupFileDescriptor,
   type BatchArgs,
   type InsertedPairs,
   type StorageIdResolver,
@@ -1089,10 +1091,17 @@ async function walkBackup(
 
 /** Exporta una copia completa en JSON de todas las tablas operativas del taller. */
 export const exportBackup = action({
-  args: {},
+  args: {
+    fileMode: v.optional(v.union(v.literal("inline"), v.literal("urls"))),
+  },
   handler: async (
     ctx,
-  ): Promise<{ rawJson: string; summary: BackupSummary }> => {
+    args,
+  ): Promise<{
+    rawJson: string;
+    summary: BackupSummary;
+    fileDescriptors?: BackupFileDescriptor[];
+  }> => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) {
       throw new ConvexError(NO_SESSION_MSG);
@@ -1121,6 +1130,49 @@ export const exportBackup = action({
       );
     }
 
+    const exportedAt = Date.now();
+
+    // En modo `urls`, Convex no carga binarios en los 64 MB de heap V8: solo
+    // devuelve las URLs firmadas para que el navegador los empaquete.
+    if (args.fileMode === "urls") {
+      const descriptors = await collectBackupFileDescriptors(
+        ctx,
+        userId,
+        collected.tables,
+      );
+      const payload = {
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt,
+        exportedBy: perm.actorName,
+        tables: collected.tables,
+        manifest: backupManifest(collected.tables),
+      };
+
+      await ctx.runMutation(internal.workshopBackup.logAudit, {
+        userId,
+        kind: "export",
+        totalRecords: collected.totalRecords,
+        fileCount: descriptors.files.length,
+        fileBytes: descriptors.bytes,
+      });
+
+      return {
+        rawJson: JSON.stringify(payload),
+        summary: {
+          exportedAt,
+          exportedBy: perm.actorName,
+          totalRecords: collected.totalRecords,
+          tableCounts: collected.tableCounts,
+          fileCount: descriptors.files.length,
+          fileBytes: descriptors.bytes,
+        },
+        ...(descriptors.files.length === 0
+          ? {}
+          : { fileDescriptors: descriptors.files }),
+      };
+    }
+
     // La comprobación de esquema va antes de leer los archivos: si la copia no
     // se pudiera restaurar, no se paga el coste de recorrer el almacén.
     const archivedFiles = await collectBackupFiles(
@@ -1129,7 +1181,6 @@ export const exportBackup = action({
       collected.tables,
     );
 
-    const exportedAt = Date.now();
     const payload = {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,

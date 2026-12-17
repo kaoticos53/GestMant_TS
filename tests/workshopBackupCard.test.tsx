@@ -180,7 +180,7 @@ describe("WorkshopBackupSection (Fase 3 TDD)", () => {
     });
     await settle();
 
-    expect(exportMock).toHaveBeenCalledWith({});
+    expect(exportMock).toHaveBeenCalledWith({ fileMode: "urls" });
     expect(mockProtectBackup).toHaveBeenCalledWith(
       expect.any(String),
       "frase-segura-123",
