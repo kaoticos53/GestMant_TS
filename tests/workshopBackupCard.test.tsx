@@ -61,6 +61,8 @@ describe("WorkshopBackupSection (Fase 3 TDD)", () => {
   let exportMock: ReturnType<typeof vi.fn>;
   let restoreMock: ReturnType<typeof vi.fn>;
   let undoMock: ReturnType<typeof vi.fn>;
+  let analyzeMergeMock: ReturnType<typeof vi.fn>;
+  let mergeMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -93,13 +95,50 @@ describe("WorkshopBackupSection (Fase 3 TDD)", () => {
       undoUntil: Date.now() + 10 * 60 * 1000,
     });
     undoMock = vi.fn().mockResolvedValue({ restoredRecords: 1 });
+    analyzeMergeMock = vi.fn().mockResolvedValue({
+      effectiveTables: ["catalogs", "equipmentModels", "equipment"],
+      items: [
+        {
+          table: "equipment",
+          oldId: "e_src",
+          targetId: "e_dst",
+          kind: "code_collision",
+          defaultDecision: "create_new",
+          sourceLabel: "EQ-001 · Yamaha",
+          targetLabel: "EQ-001 · Sony",
+          collidingCode: "EQ-001",
+          proposedCode: "EQ-002",
+          reason: "Mismo código interno pero distinto equipo/serie",
+        },
+      ],
+      summaries: [
+        {
+          table: "equipment",
+          label: "Equipos",
+          totalInBackup: 1,
+          newCount: 0,
+          matchedCount: 0,
+          collisionCount: 1,
+          renumberedCount: 0,
+          skippedCount: 0,
+        },
+      ],
+    });
+    mergeMock = vi.fn().mockResolvedValue({
+      mergedRecords: 1,
+      mergedFiles: 0,
+      undoUntil: Date.now() + 10 * 60 * 1000,
+    });
 
     let call = 0;
     mockUseAction.mockImplementation(() => {
       call += 1;
-      if (call % 3 === 1) return exportMock;
-      if (call % 3 === 2) return restoreMock;
-      return undoMock;
+      const slot = ((call - 1) % 5) + 1;
+      if (slot === 1) return exportMock;
+      if (slot === 2) return restoreMock;
+      if (slot === 3) return undoMock;
+      if (slot === 4) return analyzeMergeMock;
+      return mergeMock;
     });
     mockUseQuery.mockReturnValue({
       active: false,
@@ -483,6 +522,81 @@ describe("WorkshopBackupSection (Fase 3 TDD)", () => {
     await settle();
 
     expect(undoMock).toHaveBeenCalledWith({});
+    expect(mockToastSuccess).toHaveBeenCalled();
+  });
+
+  it("permite cambiar a modo Fusionar, analizar conflictos y ejecutar mergeBackup", async () => {
+    await act(async () => {
+      root.render(<WorkshopBackupSection />);
+    });
+    await settle();
+
+    const payload = JSON.stringify({
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: 1_700_000_000_000,
+      exportedBy: "admin@taller.es",
+      tables: {
+        equipment: [{ _id: "e_src", code: "EQ-001", name: "Yamaha", model: "CL5" }],
+      },
+      manifest: { totalRecords: 1, tableCounts: { equipment: 1 } },
+    });
+
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File([payload], "backup.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(file, "text", { value: async () => payload });
+    Object.defineProperty(input, "files", { value: [file] });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+
+    const mergeModeBtn = Array.from(
+      document.body.querySelectorAll("button"),
+    ).find((b) => b.textContent?.includes("Fusionar (Merge)"));
+    await act(async () => {
+      mergeModeBtn?.click();
+    });
+    await settle();
+
+    const analyzeBtn = Array.from(
+      document.body.querySelectorAll("button"),
+    ).find((b) => b.textContent?.includes("Analizar conflictos y dependencias"));
+    await act(async () => {
+      analyzeBtn?.click();
+    });
+    await settle();
+
+    expect(analyzeMergeMock).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("Colisiones de código (1)");
+    expect(document.body.textContent).toContain("EQ-001 · Yamaha");
+
+    const confirmInput = document.body.querySelector(
+      "#restore-confirm-input",
+    ) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    await act(async () => {
+      setter?.call(confirmInput, "RESTAURAR");
+      confirmInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+
+    const mergeSubmitBtn = Array.from(
+      document.body.querySelectorAll("button"),
+    ).find((b) => b.textContent?.includes("Fusionar selección"));
+    await act(async () => {
+      mergeSubmitBtn?.click();
+    });
+    await settle();
+
+    expect(mergeMock).toHaveBeenCalledTimes(1);
     expect(mockToastSuccess).toHaveBeenCalled();
   });
 });

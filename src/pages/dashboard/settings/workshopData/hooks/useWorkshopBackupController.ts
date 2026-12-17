@@ -4,6 +4,7 @@ import {
   BACKUP_UNDO_WINDOW_MS,
   RESTORE_CONFIRM_WORD,
   backupManifest,
+  collectBackupStorageIds,
   decodeBackupFile,
   encodeBackupFile,
   estimateRestoreSeconds,
@@ -11,8 +12,16 @@ import {
   restoreSizeLevel,
   type BackupFile,
   type BackupSummary,
+  type BackupTableName,
   type WorkshopBackupPayload,
 } from "@/lib/backup";
+import {
+  MERGE_PRESETS,
+  resolveMergeSelection,
+  type MergeDecisionKind,
+  type MergePlan,
+  type MergePresetId,
+} from "@/lib/backupMerge";
 import {
   MIN_BACKUP_PASSPHRASE,
   isProtectedBackup,
@@ -47,6 +56,8 @@ export function useWorkshopBackupController() {
   const exportBackup = useAction(api.workshopBackup.exportBackup);
   const restoreBackup = useAction(api.workshopBackup.restoreBackup);
   const undoRestore = useAction(api.workshopBackup.undoRestore);
+  const analyzeBackupMerge = useAction(api.workshopBackup.analyzeBackupMerge);
+  const mergeBackup = useAction(api.workshopBackup.mergeBackup);
   const generateBackupUploadUrl = useMutation(
     api.workshopBackup.generateBackupUploadUrl,
   );
@@ -75,11 +86,29 @@ export function useWorkshopBackupController() {
   const [undoOpen, setUndoOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
 
+  const defaultPreset = MERGE_PRESETS[1]!;
+  const [restoreMode, setRestoreMode] = useState<"replace" | "merge">("replace");
+  const [mergePreset, setMergePreset] = useState<MergePresetId>(defaultPreset.id);
+  const [selectedTables, setSelectedTables] = useState<Set<BackupTableName>>(
+    () => new Set(defaultPreset.tables),
+  );
+  const [unlinkedOptional, setUnlinkedOptional] = useState<Set<BackupTableName>>(
+    () => new Set(defaultPreset.unlinkedOptional ?? []),
+  );
+  const [mergePlan, setMergePlan] = useState<MergePlan | null>(null);
+  const [analyzingMerge, setAnalyzingMerge] = useState(false);
+  const [mergeDecisions, setMergeDecisions] = useState<
+    Record<string, MergeDecisionKind>
+  >({});
+
   const resetPending = () => {
     setPendingRawJson(null);
     setPendingSummary(null);
     setPendingBytes(0);
     setConfirmPhrase("");
+    setRestoreMode("replace");
+    setMergePlan(null);
+    setMergeDecisions({});
   };
 
   const closeExport = () => {
@@ -222,6 +251,137 @@ export function useWorkshopBackupController() {
     }
   };
 
+  const stripFilesFromBackup = (backup: WorkshopBackupPayload): string => {
+    const { files: _removedFiles, ...restBackup } = backup;
+    const {
+      fileCount: _removedCount,
+      fileBytes: _removedBytes,
+      ...restManifest
+    } = backup.manifest;
+    void _removedFiles;
+    void _removedCount;
+    void _removedBytes;
+    return JSON.stringify({
+      ...restBackup,
+      manifest: restManifest,
+    });
+  };
+
+  const uploadSelectedFiles = async (
+    files: readonly BackupFile[],
+    allowedStorageIds?: ReadonlySet<string>,
+  ) => {
+    const uploaded: Array<{
+      oldStorageId: string;
+      newStorageId: Id<"_storage">;
+    }> = [];
+    for (const file of files) {
+      if (allowedStorageIds && !allowedStorageIds.has(file.storageId)) {
+        continue;
+      }
+      const uploadUrl = await generateBackupUploadUrl({});
+      const response = await fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": file.contentType || "application/octet-stream",
+        },
+        body: decodeBackupFile(file.data),
+      });
+      if (!response.ok) {
+        throw new Error(
+          "No se pudo subir uno de los archivos adjuntos de la copia.",
+        );
+      }
+      const { storageId } = (await response.json()) as {
+        storageId: Id<"_storage">;
+      };
+      uploaded.push({
+        oldStorageId: file.storageId,
+        newStorageId: storageId,
+      });
+    }
+    return uploaded;
+  };
+
+  const selectMergePreset = (presetId: MergePresetId) => {
+    setMergePreset(presetId);
+    setMergePlan(null);
+    setMergeDecisions({});
+    const found = MERGE_PRESETS.find((p) => p.id === presetId);
+    if (found && presetId !== "custom") {
+      setSelectedTables(new Set(found.tables));
+      setUnlinkedOptional(new Set(found.unlinkedOptional ?? []));
+    }
+  };
+
+  const toggleMergeTable = (table: BackupTableName) => {
+    const resolved = resolveMergeSelection(selectedTables, unlinkedOptional);
+    const isCurrentlyIncluded = resolved.effectiveTables.includes(table);
+    setMergePreset("custom");
+    setMergePlan(null);
+    setMergeDecisions({});
+
+    if (isCurrentlyIncluded) {
+      const nextSelected = new Set(selectedTables);
+      nextSelected.delete(table);
+      setSelectedTables(nextSelected);
+      if (resolved.autoIncludedOptional.has(table)) {
+        const nextUnlinked = new Set(unlinkedOptional);
+        nextUnlinked.add(table);
+        setUnlinkedOptional(nextUnlinked);
+      }
+    } else {
+      const nextSelected = new Set(selectedTables);
+      nextSelected.add(table);
+      setSelectedTables(nextSelected);
+      if (unlinkedOptional.has(table)) {
+        const nextUnlinked = new Set(unlinkedOptional);
+        nextUnlinked.delete(table);
+        setUnlinkedOptional(nextUnlinked);
+      }
+    }
+  };
+
+  const setMergeItemDecision = (
+    table: BackupTableName,
+    oldId: string,
+    decision: MergeDecisionKind,
+  ) => {
+    setMergeDecisions((prev) => ({
+      ...prev,
+      [`${table}::${oldId}`]: decision,
+    }));
+  };
+
+  const handleAnalyzeMerge = async () => {
+    if (!pendingRawJson || analyzingMerge) return;
+    setAnalyzingMerge(true);
+    try {
+      const parsed = parseWorkshopBackup(pendingRawJson);
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
+      }
+      const leanJson = stripFilesFromBackup(parsed.backup);
+      const plan = await analyzeBackupMerge({
+        rawJson: leanJson,
+        selectedTables: [...selectedTables],
+        unlinkedOptional: [...unlinkedOptional],
+      });
+      setMergePlan(plan);
+      const initialDecisions: Record<string, MergeDecisionKind> = {};
+      for (const item of plan.items) {
+        initialDecisions[`${item.table}::${item.oldId}`] = item.defaultDecision;
+      }
+      setMergeDecisions(initialDecisions);
+    } catch (error) {
+      console.error("[backup] Error al analizar el merge:", error);
+      toast.error(getErrorMessage(error));
+    } finally {
+      setAnalyzingMerge(false);
+    }
+  };
+
   const handleConfirmRestore = async () => {
     if (restoreInFlight.current) return;
     if (!pendingRawJson || confirmPhrase.trim() !== RESTORE_CONFIRM_WORD) {
@@ -235,51 +395,78 @@ export function useWorkshopBackupController() {
         | Array<{ oldStorageId: string; newStorageId: Id<"_storage"> }>
         | undefined;
 
+      if (restoreMode === "merge") {
+        if (!mergePlan) {
+          toast.error("Analiza primero los conflictos antes de fusionar.");
+          return;
+        }
+        const parsed = parseWorkshopBackup(pendingRawJson);
+        if (!parsed.ok) {
+          toast.error(parsed.error);
+          return;
+        }
+        const decisions = mergePlan.items.map((item) => ({
+          table: item.table,
+          oldId: item.oldId,
+          decision:
+            mergeDecisions[`${item.table}::${item.oldId}`] ??
+            item.defaultDecision,
+          targetId: item.targetId,
+        }));
+
+        if (parsed.backup.files && parsed.backup.files.length > 0) {
+          const skipKeys = new Set(
+            decisions
+              .filter((d) => d.decision === "skip")
+              .map((d) => `${d.table}::${d.oldId}`),
+          );
+          const activeTables: WorkshopBackupPayload["tables"] = {};
+          for (const table of mergePlan.effectiveTables) {
+            const rows = parsed.backup.tables[table];
+            if (!rows) continue;
+            activeTables[table] = rows.filter(
+              (r) => !skipKeys.has(`${table}::${String(r._id ?? "")}`),
+            );
+          }
+          const neededIds = new Set(
+            collectBackupStorageIds(
+              activeTables,
+              new Set(parsed.backup.files.map((f) => f.storageId)),
+            ),
+          );
+          if (neededIds.size > 0) {
+            preUploadedFiles = await uploadSelectedFiles(
+              parsed.backup.files,
+              neededIds,
+            );
+          }
+        }
+        rawJsonToSend = stripFilesFromBackup(parsed.backup);
+        const res = await mergeBackup({
+          rawJson: rawJsonToSend,
+          selectedTables: [...selectedTables],
+          unlinkedOptional: [...unlinkedOptional],
+          decisions,
+          ...(preUploadedFiles ? { preUploadedFiles } : {}),
+        });
+        toast.success(
+          `Fusión completada (${res.mergedRecords} registros${
+            res.mergedFiles ? ` · ${res.mergedFiles} archivos` : ""
+          }). Puedes deshacerla durante ${Math.round(
+            BACKUP_UNDO_WINDOW_MS / 60_000,
+          )} minutos.`,
+        );
+        resetPending();
+        return;
+      }
+
       // Si la copia incluye archivos binarios en base64, los subimos primero
       // desde el navegador para no agotar los 64 MB de heap de la acción V8.
       if (pendingSummary?.fileCount && pendingSummary.fileCount > 0) {
         const parsed = parseWorkshopBackup(pendingRawJson);
         if (parsed.ok && parsed.backup.files && parsed.backup.files.length > 0) {
-          const uploaded: Array<{
-            oldStorageId: string;
-            newStorageId: Id<"_storage">;
-          }> = [];
-          for (const file of parsed.backup.files) {
-            const uploadUrl = await generateBackupUploadUrl({});
-            const response = await fetch(uploadUrl, {
-              method: "POST",
-              headers: {
-                "Content-Type": file.contentType || "application/octet-stream",
-              },
-              body: decodeBackupFile(file.data),
-            });
-            if (!response.ok) {
-              throw new Error(
-                "No se pudo subir uno de los archivos adjuntos de la copia.",
-              );
-            }
-            const { storageId } = (await response.json()) as {
-              storageId: Id<"_storage">;
-            };
-            uploaded.push({
-              oldStorageId: file.storageId,
-              newStorageId: storageId,
-            });
-          }
-          preUploadedFiles = uploaded;
-          const { files: _removedFiles, ...restBackup } = parsed.backup;
-          const {
-            fileCount: _removedCount,
-            fileBytes: _removedBytes,
-            ...restManifest
-          } = parsed.backup.manifest;
-          void _removedFiles;
-          void _removedCount;
-          void _removedBytes;
-          rawJsonToSend = JSON.stringify({
-            ...restBackup,
-            manifest: restManifest,
-          });
+          preUploadedFiles = await uploadSelectedFiles(parsed.backup.files);
+          rawJsonToSend = stripFilesFromBackup(parsed.backup);
         }
       }
 
@@ -321,7 +508,9 @@ export function useWorkshopBackupController() {
     }
   };
 
-  const canConfirm = confirmPhrase.trim() === RESTORE_CONFIRM_WORD;
+  const canConfirm =
+    confirmPhrase.trim() === RESTORE_CONFIRM_WORD &&
+    (restoreMode === "replace" || mergePlan !== null);
   const restoreActive = restoring || undoing || status?.active === true;
   const restoreSeconds = pendingSummary
     ? estimateRestoreSeconds(pendingSummary.totalRecords)
@@ -364,5 +553,17 @@ export function useWorkshopBackupController() {
     handleUnlock,
     handleConfirmRestore,
     handleUndo,
+    restoreMode,
+    setRestoreMode,
+    mergePreset,
+    selectedTables,
+    unlinkedOptional,
+    mergePlan,
+    analyzingMerge,
+    mergeDecisions,
+    selectMergePreset,
+    toggleMergeTable,
+    setMergeItemDecision,
+    handleAnalyzeMerge,
   };
 }

@@ -15,6 +15,18 @@ import {
   type WorkshopBackupPayload,
 } from "../lib/backup";
 import {
+  detectMergePlan,
+  resolveMergeSelection,
+  type MergePlan,
+} from "../lib/backupMerge";
+import {
+  buildDecisionMap,
+  mergeFieldsFillEmpty,
+  prepareMergeTables,
+  protectedFieldsForTable,
+  type MergeDecisionInput,
+} from "./_backup/mergeHelpers";
+import {
   EMPTY_STORAGE_ID_RESOLVER,
   collectBackupFileDescriptors,
   collectBackupFiles,
@@ -445,6 +457,86 @@ export const checkTableBatch = internalMutation({
       storageIdMap,
     );
     throw new ConvexError({ pairs });
+  },
+});
+
+export const applyMergeBatch = internalMutation({
+  args: {
+    ...batchArgs,
+    decisionsJson: v.string(),
+  },
+  handler: async (ctx, args): Promise<InsertedPairs> => {
+    await assertAdminUser(ctx, args.userId);
+    const table = restoreTable(args.table);
+    const { rows, idMap, storageIdMap } = readBatch(args);
+    const decisions = JSON.parse(args.decisionsJson) as MergeDecisionInput[];
+    const decisionMap = buildDecisionMap(decisions);
+    const createdPairs: InsertedPairs = [];
+    const protectedFields = protectedFieldsForTable(table);
+
+    for (const rawRow of rows) {
+      const oldId = typeof rawRow._id === "string" ? rawRow._id : undefined;
+      const decision = oldId ? decisionMap.get(`${table}::${oldId}`) : undefined;
+
+      if (decision?.decision === "skip") {
+        continue;
+      }
+
+      if (decision?.decision === "unify" && decision.targetId) {
+        const normalizedTarget = ctx.db.normalizeId(
+          table as TableNames,
+          decision.targetId,
+        );
+        if (normalizedTarget !== null) {
+          const existing = (await ctx.db.get(normalizedTarget)) as
+            | Record<string, unknown>
+            | null;
+          if (existing) {
+            const doc = remapBackupDocument(table, rawRow, idMap, storageIdMap);
+            sanitizeCrossDeploymentRefs(ctx, table, doc, args.userId);
+            const patch = mergeFieldsFillEmpty(existing, doc, protectedFields);
+            if (Object.keys(patch).length > 0) {
+              await ctx.db.patch(normalizedTarget, patch as never);
+            }
+            if (oldId) {
+              idMap.set(oldId, String(normalizedTarget));
+              createdPairs.push({ oldId, newId: String(normalizedTarget) });
+            }
+            continue;
+          }
+        }
+      }
+
+      const pairs = await insertBackupRows(
+        ctx,
+        args.userId,
+        table,
+        [rawRow],
+        idMap,
+        storageIdMap,
+      );
+      createdPairs.push(...pairs);
+    }
+
+    return createdPairs;
+  },
+});
+
+export const syncMergeCounters = internalMutation({
+  args: {
+    userId: v.id("users"),
+    maxByPrefix: v.record(v.string(), v.number()),
+  },
+  handler: async (ctx, args) => {
+    await assertAdminUser(ctx, args.userId);
+    const counters = await ctx.db.query("referenceCounters").collect();
+    for (const counter of counters) {
+      const upperKind = counter.kind.toUpperCase();
+      const candidate = args.maxByPrefix[upperKind];
+      if (typeof candidate === "number" && candidate > counter.last) {
+        await ctx.db.patch(counter._id, { last: candidate });
+      }
+    }
   },
 });
 
@@ -1731,6 +1823,286 @@ export const recoverInterruptedRestore = internalAction({
         })
         .catch(() => undefined);
       throw error;
+    }
+  },
+});
+
+function toValidBackupTables(names: readonly string[]): Set<BackupTableName> {
+  const valid = new Set<BackupTableName>();
+  for (const name of names) {
+    if (BACKUP_TABLES.includes(name as BackupTableName)) {
+      valid.add(name as BackupTableName);
+    }
+  }
+  return valid;
+}
+
+/**
+ * Analiza en seco una copia frente al taller actual para proponer
+ * unificaciones, detectar colisiones de código y resumir cambios del merge.
+ */
+export const analyzeBackupMerge = action({
+  args: {
+    rawJson: v.string(),
+    selectedTables: v.array(v.string()),
+    unlinkedOptional: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args): Promise<MergePlan> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    const perm = await ctx.runQuery(internal.workshopBackup.checkAdmin, {
+      userId,
+    });
+    if (!perm.allowed) {
+      throw new ConvexError(perm.reason ?? NO_ADMIN_MSG);
+    }
+
+    const parsed = parseWorkshopBackup(args.rawJson);
+    (args as { rawJson: string }).rawJson = "";
+    if (!parsed.ok) {
+      throw new ConvexError(parsed.error);
+    }
+
+    const resolved = resolveMergeSelection(
+      toValidBackupTables(args.selectedTables),
+      toValidBackupTables(args.unlinkedOptional ?? []),
+    );
+    const target = await ctx.runQuery(
+      internal.workshopBackup.collectAllTables,
+      { userId },
+    );
+
+    return detectMergePlan(
+      resolved.effectiveTables,
+      parsed.backup.tables,
+      target.tables,
+    );
+  },
+});
+
+/**
+ * Fusiona selectivamente las tablas elegidas de una copia con el taller actual,
+ * aplicando las decisiones de conflicto del administrador y guardando foto
+ * previa para poder deshacer durante 10 minutos.
+ */
+export const mergeBackup = action({
+  args: {
+    rawJson: v.string(),
+    selectedTables: v.array(v.string()),
+    unlinkedOptional: v.optional(v.array(v.string())),
+    decisions: v.array(
+      v.object({
+        table: v.string(),
+        oldId: v.string(),
+        decision: v.union(
+          v.literal("unify"),
+          v.literal("create_new"),
+          v.literal("skip"),
+        ),
+        targetId: v.optional(v.string()),
+      }),
+    ),
+    preUploadedFiles: v.optional(
+      v.array(
+        v.object({
+          oldStorageId: v.string(),
+          newStorageId: v.id("_storage"),
+        }),
+      ),
+    ),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    mergedRecords: number;
+    mergedFiles: number;
+    undoUntil: number;
+  }> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    const perm = await ctx.runQuery(internal.workshopBackup.checkAdmin, {
+      userId,
+    });
+    if (!perm.allowed) {
+      throw new ConvexError(perm.reason ?? NO_ADMIN_MSG);
+    }
+
+    const parsed = parseWorkshopBackup(args.rawJson);
+    (args as { rawJson: string }).rawJson = "";
+    if (!parsed.ok) {
+      throw new ConvexError(parsed.error);
+    }
+
+    const resolved = resolveMergeSelection(
+      toValidBackupTables(args.selectedTables),
+      toValidBackupTables(args.unlinkedOptional ?? []),
+    );
+    if (resolved.effectiveTables.length === 0) {
+      throw new ConvexError("Debes seleccionar al menos una tabla para fusionar.");
+    }
+
+    const batch = newSnapshotBatch();
+    const leaseToken = await ctx.runMutation(
+      internal.workshopMaintenance.acquireMaintenanceLease,
+      { userId, kind: "restore" as const, batch },
+    );
+    const maintenance = { userId, kind: "restore" as const, token: leaseToken };
+    const beat = snapshotHeartbeat(ctx, userId, batch, leaseToken);
+
+    try {
+      const pending = await ctx.runQuery(
+        internal.workshopBackup.pendingRestoreSnapshot,
+        {},
+      );
+      if (pending !== null) {
+        const undoLive =
+          pending.applied &&
+          pending.undoUntil !== null &&
+          pending.undoUntil > Date.now();
+        if (undoLive) {
+          await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
+            userId,
+            batch: pending.batch,
+          });
+        } else if (Date.now() - pending.aliveAt < SNAPSHOT_STALE_MS) {
+          throw new ConvexError(
+            "Hay una restauración o fusión en marcha. Espera a que termine.",
+          );
+        } else {
+          await resolvePendingSnapshot(ctx, userId, pending, leaseToken);
+        }
+      }
+
+      await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
+        userId,
+      });
+
+      const storedFileIds: Id<"_storage">[] = [];
+      let storageIdMap = new Map<string, string>();
+      try {
+        if (args.preUploadedFiles && args.preUploadedFiles.length > 0) {
+          for (const entry of args.preUploadedFiles) {
+            storedFileIds.push(entry.newStorageId);
+            storageIdMap.set(entry.oldStorageId, String(entry.newStorageId));
+          }
+        } else {
+          storageIdMap = await storeBackupFiles(
+            ctx,
+            parsed.backup.files,
+            storedFileIds,
+          );
+          parsed.backup.files = undefined;
+        }
+      } catch (error) {
+        await discardStoredFiles(ctx, storedFileIds);
+        throw error;
+      }
+
+      const snapshot = await ctx.runQuery(
+        internal.workshopBackup.collectAllTables,
+        { userId, raw: true },
+      );
+      await saveSnapshot(
+        ctx,
+        userId,
+        snapshot.tables,
+        batch,
+        leaseToken,
+        snapshot.totalRecords,
+        beat,
+      );
+
+      const decisionMap = buildDecisionMap(args.decisions);
+      const prepared = prepareMergeTables(
+        resolved.effectiveTables,
+        parsed.backup.tables,
+        snapshot.tables,
+        decisionMap,
+      );
+
+      const targetRecords = BACKUP_TABLES.reduce(
+        (acc, t) => acc + (prepared.tables[t]?.length ?? 0),
+        0,
+      );
+      const progress = restoreProgressReporter(ctx, userId, batch, beat);
+      const decisionsJson = JSON.stringify(args.decisions);
+
+      let mergedRecords: number;
+      let undoUntil: number;
+      try {
+        await progress("inserting", 0, targetRecords);
+        mergedRecords = await walkChunks(
+          userId,
+          prepared.tables,
+          storageIdMap,
+          async (chunkArgs) => {
+            return await ctx.runMutation(
+              internal.workshopBackup.applyMergeBatch,
+              {
+                ...chunkArgs,
+                decisionsJson,
+              },
+            );
+          },
+          async ({ written }) => {
+            await progress("inserting", written, targetRecords);
+          },
+        );
+        if (Object.keys(prepared.maxNumberByPrefix).length > 0) {
+          await ctx.runMutation(internal.workshopBackup.syncMergeCounters, {
+            userId,
+            maxByPrefix: prepared.maxNumberByPrefix,
+          });
+        }
+        undoUntil = Date.now() + BACKUP_UNDO_WINDOW_MS;
+        await ctx.runMutation(internal.workshopBackup.markSnapshotApplied, {
+          userId,
+          batch,
+          totalRecords: mergedRecords,
+          undoUntil,
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        try {
+          await applySnapshot(ctx, userId, snapshot.tables, batch, leaseToken);
+          await discardStoredFiles(ctx, storedFileIds);
+        } catch (recoveryError) {
+          const recoveryDetail =
+            recoveryError instanceof Error
+              ? recoveryError.message
+              : String(recoveryError);
+          throw new ConvexError(
+            `La fusión falló a mitad y no se pudo devolver el taller al estado anterior: ${recoveryDetail}. Fallo original: ${detail}`,
+          );
+        }
+        throw new ConvexError(
+          `La fusión falló a mitad y se ha devuelto el taller al estado anterior: ${detail}`,
+        );
+      }
+
+      await ctx.runMutation(internal.workshopBackup.logAudit, {
+        userId,
+        kind: "restore",
+        totalRecords: mergedRecords,
+        fileCount: storageIdMap.size,
+        fileBytes: parsed.summary.fileBytes ?? 0,
+      });
+
+      return {
+        mergedRecords,
+        mergedFiles: storageIdMap.size,
+        undoUntil,
+      };
+    } finally {
+      await ctx.runMutation(
+        internal.workshopMaintenance.releaseMaintenanceLease,
+        maintenance,
+      );
     }
   },
 });
