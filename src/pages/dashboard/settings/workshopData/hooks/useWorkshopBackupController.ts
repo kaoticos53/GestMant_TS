@@ -1,7 +1,9 @@
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import {
   BACKUP_UNDO_WINDOW_MS,
   RESTORE_CONFIRM_WORD,
+  decodeBackupFile,
   estimateRestoreSeconds,
   parseWorkshopBackup,
   restoreSizeLevel,
@@ -14,7 +16,7 @@ import {
   unlockBackup,
 } from "@/lib/backupFile";
 import { getErrorMessage } from "@/lib/workshop";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -41,6 +43,9 @@ export function useWorkshopBackupController() {
   const exportBackup = useAction(api.workshopBackup.exportBackup);
   const restoreBackup = useAction(api.workshopBackup.restoreBackup);
   const undoRestore = useAction(api.workshopBackup.undoRestore);
+  const generateBackupUploadUrl = useMutation(
+    api.workshopBackup.generateBackupUploadUrl,
+  );
   const status = useQuery(api.workshopBackup.getRestoreStatus);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -200,7 +205,63 @@ export function useWorkshopBackupController() {
     restoreInFlight.current = true;
     setRestoring(true);
     try {
-      const res = await restoreBackup({ rawJson: pendingRawJson });
+      let rawJsonToSend = pendingRawJson;
+      let preUploadedFiles:
+        | Array<{ oldStorageId: string; newStorageId: Id<"_storage"> }>
+        | undefined;
+
+      // Si la copia incluye archivos binarios en base64, los subimos primero
+      // desde el navegador para no agotar los 64 MB de heap de la acción V8.
+      if (pendingSummary?.fileCount && pendingSummary.fileCount > 0) {
+        const parsed = parseWorkshopBackup(pendingRawJson);
+        if (parsed.ok && parsed.backup.files && parsed.backup.files.length > 0) {
+          const uploaded: Array<{
+            oldStorageId: string;
+            newStorageId: Id<"_storage">;
+          }> = [];
+          for (const file of parsed.backup.files) {
+            const uploadUrl = await generateBackupUploadUrl({});
+            const response = await fetch(uploadUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": file.contentType || "application/octet-stream",
+              },
+              body: decodeBackupFile(file.data),
+            });
+            if (!response.ok) {
+              throw new Error(
+                "No se pudo subir uno de los archivos adjuntos de la copia.",
+              );
+            }
+            const { storageId } = (await response.json()) as {
+              storageId: Id<"_storage">;
+            };
+            uploaded.push({
+              oldStorageId: file.storageId,
+              newStorageId: storageId,
+            });
+          }
+          preUploadedFiles = uploaded;
+          const { files: _removedFiles, ...restBackup } = parsed.backup;
+          const {
+            fileCount: _removedCount,
+            fileBytes: _removedBytes,
+            ...restManifest
+          } = parsed.backup.manifest;
+          void _removedFiles;
+          void _removedCount;
+          void _removedBytes;
+          rawJsonToSend = JSON.stringify({
+            ...restBackup,
+            manifest: restManifest,
+          });
+        }
+      }
+
+      const res = await restoreBackup({
+        rawJson: rawJsonToSend,
+        ...(preUploadedFiles ? { preUploadedFiles } : {}),
+      });
       toast.success(
         `Copia restaurada correctamente (${res.restoredRecords} registros${
           res.restoredFiles ? ` · ${res.restoredFiles} archivos` : ""

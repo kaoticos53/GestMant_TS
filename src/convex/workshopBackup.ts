@@ -47,6 +47,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  mutation,
   query,
   type ActionCtx,
   type MutationCtx,
@@ -1163,6 +1164,18 @@ export const exportBackup = action({
   },
 });
 
+export const generateBackupUploadUrl = mutation({
+  args: {},
+  handler: async (ctx): Promise<string> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    await assertAdminUser(ctx, userId);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
 /**
  * Restaura una copia de seguridad JSON completa remapeando referencias internas.
  *
@@ -1174,7 +1187,17 @@ export const exportBackup = action({
  * taller deja de estar a medias.
  */
 export const restoreBackup = action({
-  args: { rawJson: v.string() },
+  args: {
+    rawJson: v.string(),
+    preUploadedFiles: v.optional(
+      v.array(
+        v.object({
+          oldStorageId: v.string(),
+          newStorageId: v.id("_storage"),
+        }),
+      ),
+    ),
+  },
   handler: async (
     ctx,
     args,
@@ -1196,9 +1219,15 @@ export const restoreBackup = action({
     }
 
     const parsed = parseWorkshopBackup(args.rawJson);
+    // Liberamos el JSON bruto nada más parsearlo para no retenerlo en el heap
+    // de 64 MB de V8 durante el resto de la restauración.
+    (args as { rawJson: string }).rawJson = "";
     if (!parsed.ok) {
       throw new ConvexError(parsed.error);
     }
+    const auditFileCount =
+      args.preUploadedFiles?.length ?? parsed.summary.fileCount ?? 0;
+    const auditFileBytes = parsed.summary.fileBytes ?? 0;
 
     // 0. Tomar la reserva de mantenimiento antes de tocar nada. Sin ella, un
     //    vaciado o otra restauración podrían entrar entre la comprobación y la
@@ -1251,17 +1280,26 @@ export const restoreBackup = action({
         userId,
       });
 
-      // 2. Subir primero los archivos de la copia (si algo falla se retiran
-      //    con `discardStoredFiles`) para que la comprobación previa ya valide
-      //    las filas con los `storageId` remapeados del destino.
+      // 2. Subir primero los archivos de la copia (si no vienen ya subidos
+      //    desde el cliente; si algo falla se retiran con `discardStoredFiles`)
+      //    para que la comprobación previa valide las filas con los `storageId`
+      //    remapeados del destino.
       const storedFileIds: Id<"_storage">[] = [];
-      let storageIdMap: Map<string, string>;
+      let storageIdMap = new Map<string, string>();
       try {
-        storageIdMap = await storeBackupFiles(
-          ctx,
-          parsed.backup.files,
-          storedFileIds,
-        );
+        if (args.preUploadedFiles && args.preUploadedFiles.length > 0) {
+          for (const entry of args.preUploadedFiles) {
+            storedFileIds.push(entry.newStorageId);
+            storageIdMap.set(entry.oldStorageId, String(entry.newStorageId));
+          }
+        } else {
+          storageIdMap = await storeBackupFiles(
+            ctx,
+            parsed.backup.files,
+            storedFileIds,
+          );
+          parsed.backup.files = undefined;
+        }
         await walkBackup(
           ctx,
           userId,
@@ -1366,8 +1404,8 @@ export const restoreBackup = action({
         userId,
         kind: "restore",
         totalRecords: restoredRecords,
-        fileCount: parsed.summary.fileCount ?? 0,
-        fileBytes: parsed.summary.fileBytes ?? 0,
+        fileCount: auditFileCount,
+        fileBytes: auditFileBytes,
       });
 
       return {

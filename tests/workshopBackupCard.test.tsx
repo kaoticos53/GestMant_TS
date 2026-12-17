@@ -25,6 +25,7 @@ const {
 
 vi.mock("convex/react", () => ({
   useAction: mockUseAction,
+  useMutation: () => vi.fn(),
   useQuery: mockUseQuery,
 }));
 

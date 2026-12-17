@@ -171,6 +171,7 @@ export async function storeBackupFiles(
     const stored = await ctx.storage.store(
       new Blob([bytes], { type: file.contentType }),
     );
+    file.data = "";
     storedIds.push(stored);
     map.set(file.storageId, String(stored));
   }
