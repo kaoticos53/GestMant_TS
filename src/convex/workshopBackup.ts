@@ -274,10 +274,10 @@ function sanitizeCrossDeploymentRefs(
     return true;
   }
 
-  if (table === "partRequests") {
-    normalizeOptionalUserField(ctx, doc, "requesterId");
-  } else if (table === "receptions") {
+  if (table === "roles" || table === "receptions") {
     normalizeOptionalUserField(ctx, doc, "updatedBy");
+  } else if (table === "partRequests") {
+    normalizeOptionalUserField(ctx, doc, "requesterId");
   } else if (table === "manuals") {
     normalizeOptionalUserField(ctx, doc, "authorId");
     if (Array.isArray(doc.history)) {
@@ -1251,20 +1251,32 @@ export const restoreBackup = action({
         userId,
       });
 
-      // 2. Comprobar la copia entera antes de vaciar nada: recorre el mismo camino
-      //    de inserción, pero cada lote se revierte. Una fila que el esquema
-      //    rechaza se descubre aquí, con el taller todavía intacto, y no a mitad
-      //    del vaciado.
-      await walkBackup(
-        ctx,
-        userId,
-        parsed.backup.tables,
-        "check",
-        new Map(),
-        async () => {
-          await beat();
-        },
-      );
+      // 2. Subir primero los archivos de la copia (si algo falla se retiran
+      //    con `discardStoredFiles`) para que la comprobación previa ya valide
+      //    las filas con los `storageId` remapeados del destino.
+      const storedFileIds: Id<"_storage">[] = [];
+      let storageIdMap: Map<string, string>;
+      try {
+        storageIdMap = await storeBackupFiles(
+          ctx,
+          parsed.backup.files,
+          storedFileIds,
+        );
+        await walkBackup(
+          ctx,
+          userId,
+          parsed.backup.tables,
+          "check",
+          storageIdMap,
+          async () => {
+            await beat();
+          },
+        );
+      } catch (error) {
+        await discardStoredFiles(ctx, storedFileIds);
+        throw error;
+      }
+      const restoredFiles = storageIdMap.size;
 
       // 3. Guardar en la base el estado actual, en trozos, antes de vaciar. Si el
       //    backend muere a mitad —no solo si la acción llega a ver el fallo—, esta
@@ -1286,23 +1298,6 @@ export const restoreBackup = action({
       );
       const progress = restoreProgressReporter(ctx, userId, batch, beat);
       const targetRecords = parsed.backup.manifest.totalRecords;
-
-      // Los archivos se ponen antes de vaciar nada. Si el almacén falla a
-      // mitad, el taller sigue como estaba; los objetos ya escritos se retiran
-      // para no dejar basura que nadie cita.
-      const storedFileIds: Id<"_storage">[] = [];
-      let storageIdMap: Map<string, string>;
-      try {
-        storageIdMap = await storeBackupFiles(
-          ctx,
-          parsed.backup.files,
-          storedFileIds,
-        );
-      } catch (error) {
-        await discardStoredFiles(ctx, storedFileIds);
-        throw error;
-      }
-      const restoredFiles = storageIdMap.size;
 
       let restoredRecords: number;
       let undoUntil: number;
