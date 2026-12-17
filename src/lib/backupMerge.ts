@@ -221,7 +221,12 @@ export function resolveMergeSelection(
 
 export function normalizeIdentityText(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.trim().toLowerCase().replace(/\s+/g, " ");
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
 }
 
 export interface ParsedSequentialCode {
@@ -401,14 +406,16 @@ export function detectMergePlan(
     } else if (table === "catalogs") {
       const byKey = new Map<string, Record<string, unknown>>();
       for (const t of targetRows) {
-        const type = normalizeIdentityText(t.type);
-        const name = normalizeIdentityText(t.name);
-        if (type && name) byKey.set(`${type}::${name}`, t);
+        const kind = normalizeIdentityText(t.kind ?? t.type);
+        const normName = normalizeIdentityText(t.normalized || t.name);
+        if (kind && normName) byKey.set(`${kind}::${normName}`, t);
       }
       for (const s of sourceRows) {
         const oldId = String(s._id ?? "");
-        const key = `${normalizeIdentityText(s.type)}::${normalizeIdentityText(s.name)}`;
-        const match = byKey.get(key);
+        const kind = normalizeIdentityText(s.kind ?? s.type);
+        const normName = normalizeIdentityText(s.normalized || s.name);
+        const key = `${kind}::${normName}`;
+        const match = kind && normName ? byKey.get(key) : undefined;
         if (match) {
           matchedCount += 1;
           items.push({
@@ -419,7 +426,7 @@ export function detectMergePlan(
             defaultDecision: "unify",
             sourceLabel: rowLabel(table, s),
             targetLabel: rowLabel(table, match),
-            reason: "Mismo tipo y nombre de catálogo",
+            reason: `Mismo catálogo (${String(s.kind ?? s.type ?? "")})`,
           });
         } else {
           newCount += 1;

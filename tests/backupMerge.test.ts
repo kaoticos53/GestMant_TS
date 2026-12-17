@@ -155,4 +155,43 @@ describe("backupMerge (Dominio puro SPEC-0020)", () => {
     expect(allocateNextCode("EQ-001", used, "EQ-")).toBe("EQ-004");
     expect(allocateNextCode("EQ-001", used, "EQ-")).toBe("EQ-005");
   });
+
+  it("empareja catálogos maestros por kind y nombre normalizado (sin duplicar)", () => {
+    const plan = detectMergePlan(
+      ["catalogs"],
+      {
+        catalogs: [
+          {
+            _id: "cat_src_1",
+            kind: "equipmentLocation",
+            name: "Plató 1",
+            normalized: "plato 1",
+          },
+          {
+            _id: "cat_src_2",
+            kind: "supplier",
+            name: "Proveedor Nuevo",
+            normalized: "proveedor nuevo",
+          },
+        ],
+      },
+      {
+        catalogs: [
+          {
+            _id: "cat_dst_1",
+            kind: "equipmentLocation",
+            name: "Plato 1",
+            normalized: "plato 1",
+          },
+        ],
+      },
+    );
+
+    expect(plan.summaries[0]?.matchedCount).toBe(1);
+    expect(plan.summaries[0]?.newCount).toBe(1);
+    expect(plan.items).toHaveLength(1);
+    expect(plan.items[0]?.oldId).toBe("cat_src_1");
+    expect(plan.items[0]?.targetId).toBe("cat_dst_1");
+    expect(plan.items[0]?.defaultDecision).toBe("unify");
+  });
 });
