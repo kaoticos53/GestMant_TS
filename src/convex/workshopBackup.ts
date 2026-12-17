@@ -1319,6 +1319,11 @@ export const generateBackupUploadUrl = mutation({
   },
 });
 
+async function refreshWorkshopCounters(ctx: ActionCtx): Promise<void> {
+  await ctx.runMutation(internal.dashboard.rebuildStats, {});
+  await ctx.runMutation(internal.publicStats.refresh, {});
+}
+
 /**
  * Restaura una copia de seguridad JSON completa remapeando referencias internas.
  *
@@ -1422,6 +1427,7 @@ export const restoreBackup = action({
       await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
         userId,
       });
+      await refreshWorkshopCounters(ctx);
 
       // 2. Subir primero los archivos de la copia (si no vienen ya subidos
       //    desde el cliente; si algo falla se retiran con `discardStoredFiles`)
@@ -1511,6 +1517,7 @@ export const restoreBackup = action({
           totalRecords: restoredRecords,
           undoUntil,
         });
+        await refreshWorkshopCounters(ctx);
       } catch (error) {
         // Pruebas: como si el backend hubiera muerto antes de recuperar.
         if (backupFaults.simulateCrash) throw error;
@@ -1682,6 +1689,7 @@ export const undoRestore = action({
       await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
         userId,
       });
+      await refreshWorkshopCounters(ctx);
 
       await ctx.runMutation(internal.workshopBackup.logUndo, {
         userId,
@@ -1804,6 +1812,9 @@ export const recoverInterruptedRestore = internalAction({
             internal.workshopBackup.notifyRecoveryIntervention,
             { action: resolution.action, prunedPhotos: pruned.photos },
           );
+        }
+        if (resolution.recovered) {
+          await refreshWorkshopCounters(ctx);
         }
         return { recovered: resolution.recovered };
       } finally {
@@ -1981,6 +1992,7 @@ export const mergeBackup = action({
       await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
         userId,
       });
+      await refreshWorkshopCounters(ctx);
 
       const storedFileIds: Id<"_storage">[] = [];
       let storageIdMap = new Map<string, string>();
@@ -2066,6 +2078,7 @@ export const mergeBackup = action({
           totalRecords: mergedRecords,
           undoUntil,
         });
+        await refreshWorkshopCounters(ctx);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         try {
