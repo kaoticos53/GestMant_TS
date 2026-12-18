@@ -15,6 +15,8 @@ import { MIN_BACKUP_PASSPHRASE } from "@/lib/backupFile";
 import { formatDateTime, formatFileSize } from "@/lib/workshop";
 import { Download, Loader2, Undo2, Upload } from "lucide-react";
 import { useWorkshopBackupController } from "../hooks/useWorkshopBackupController";
+import { MergeConflictPreview } from "./MergeConflictPreview";
+import { MergeTableSelector } from "./MergeTableSelector";
 
 const RESTORE_PHASE_LABELS: Record<string, string> = {
   saving: "Guardando la foto previa…",
@@ -96,6 +98,18 @@ export function WorkshopBackupSection() {
     handleUnlock,
     handleConfirmRestore,
     handleUndo,
+    restoreMode,
+    setRestoreMode,
+    mergePreset,
+    selectedTables,
+    unlinkedOptional,
+    mergePlan,
+    analyzingMerge,
+    mergeDecisions,
+    selectMergePreset,
+    toggleMergeTable,
+    setMergeItemDecision,
+    handleAnalyzeMerge,
   } = useWorkshopBackupController();
 
   return (
@@ -369,16 +383,48 @@ export function WorkshopBackupSection() {
             }
           }}
         >
-          <DialogContent className="sm:max-w-md">
+          <DialogContent
+            className={
+              restoreMode === "merge"
+                ? "sm:max-w-2xl max-h-[90vh] overflow-y-auto"
+                : "sm:max-w-md"
+            }
+          >
             <DialogHeader>
-              <DialogTitle>Confirmar restauración de copia</DialogTitle>
+              <DialogTitle>
+                {restoreMode === "merge"
+                  ? "Fusionar copia con el taller actual"
+                  : "Confirmar restauración de copia"}
+              </DialogTitle>
               <DialogDescription>
-                Se reemplazarán los datos operativos actuales del taller por el
-                contenido de esta copia de seguridad.
+                {restoreMode === "merge"
+                  ? "Elige qué tablas importar y revisa los emparejamientos o colisiones antes de fusionar."
+                  : "Se reemplazarán los datos operativos actuales del taller por el contenido de esta copia de seguridad."}
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={restoreMode === "replace" ? "default" : "outline"}
+                  disabled={restoreActive || analyzingMerge}
+                  onClick={() => setRestoreMode("replace")}
+                >
+                  Reemplazar todo
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={restoreMode === "merge" ? "default" : "outline"}
+                  disabled={restoreActive || analyzingMerge}
+                  onClick={() => setRestoreMode("merge")}
+                >
+                  Fusionar (Merge)
+                </Button>
+              </div>
+
               <div className="rounded-lg border bg-muted/30 p-3 space-y-1">
                 <p className="font-medium">
                   {pendingSummary.totalRecords} registros detectados
@@ -392,6 +438,30 @@ export function WorkshopBackupSection() {
                   {formatDateTime(pendingSummary.exportedAt)}
                 </p>
               </div>
+
+              {restoreMode === "merge" && (
+                <div className="space-y-3">
+                  <MergeTableSelector
+                    preset={mergePreset}
+                    selectedTables={selectedTables}
+                    unlinkedOptional={unlinkedOptional}
+                    tableCounts={pendingSummary.tableCounts}
+                    analyzing={analyzingMerge}
+                    disabled={restoreActive}
+                    onSelectPreset={selectMergePreset}
+                    onToggleTable={toggleMergeTable}
+                    onAnalyze={() => void handleAnalyzeMerge()}
+                  />
+                  {mergePlan && (
+                    <MergeConflictPreview
+                      plan={mergePlan}
+                      decisions={mergeDecisions}
+                      disabled={restoreActive}
+                      onChangeDecision={setMergeItemDecision}
+                    />
+                  )}
+                </div>
+              )}
 
               {restoreActive ? (
                 <div className="space-y-2">
@@ -468,7 +538,9 @@ export function WorkshopBackupSection() {
                 {restoreActive && (
                   <Loader2 className="mr-2 size-4 animate-spin" />
                 )}
-                Restaurar copia
+                {restoreMode === "merge"
+                  ? "Fusionar selección"
+                  : "Restaurar copia"}
               </Button>
             </DialogFooter>
           </DialogContent>

@@ -232,4 +232,67 @@ describe("Backup y Restauración (Dominio puro)", () => {
       expect(parsed.summary.fileBytes).toBe(bigBytes.length);
     }
   });
+
+  it("remapea supplierId, replacementPartId, requestId, externalWorkshopId y linkedIncidentId y limpia huérfanas", () => {
+    const idMap = new Map<string, string>([
+      ["cat_old", "cat_new"],
+      ["part_old", "part_new"],
+      ["req_old", "req_new"],
+      ["inc_old", "inc_new"],
+    ]);
+
+    const spare = remapBackupDocument(
+      "spareParts",
+      {
+        _id: "sp_1",
+        supplierId: "cat_old",
+        replacementPartId: "missing_part",
+      },
+      idMap,
+    );
+    expect(spare.supplierId).toBe("cat_new");
+    expect("replacementPartId" in spare).toBe(false);
+
+    const purchaseReq = remapBackupDocument(
+      "purchaseRequests",
+      {
+        _id: "pr_1",
+        requestId: "req_old",
+        sparePartId: "part_old",
+        supplierId: "missing_cat",
+        orderId: "missing_order",
+      },
+      idMap,
+    );
+    expect(purchaseReq.requestId).toBe("req_new");
+    expect(purchaseReq.sparePartId).toBe("part_new");
+    expect("supplierId" in purchaseReq).toBe(false);
+    expect("orderId" in purchaseReq).toBe(false);
+
+    const incident = remapBackupDocument(
+      "incidents",
+      {
+        _id: "inc_2",
+        parentIncidentId: "inc_old",
+        maintenanceId: "missing_maint",
+        externalRepair: {
+          externalWorkshopId: "cat_old",
+          sentById: "usr_old",
+        },
+        history: [
+          { status: "open", at: 1, linkedIncidentId: "inc_old" },
+          { status: "closed", at: 2, linkedIncidentId: "missing_inc" },
+        ],
+      },
+      idMap,
+    );
+    expect(incident.parentIncidentId).toBe("inc_new");
+    expect("maintenanceId" in incident).toBe(false);
+    expect(
+      (incident.externalRepair as Record<string, unknown>).externalWorkshopId,
+    ).toBe("cat_new");
+    const history = incident.history as Array<Record<string, unknown>>;
+    expect(history[0]?.linkedIncidentId).toBe("inc_new");
+    expect("linkedIncidentId" in (history[1] ?? {})).toBe(false);
+  });
 });

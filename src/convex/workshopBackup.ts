@@ -15,13 +15,27 @@ import {
   type WorkshopBackupPayload,
 } from "../lib/backup";
 import {
+  detectMergePlan,
+  resolveMergeSelection,
+  type MergePlan,
+} from "../lib/backupMerge";
+import {
+  buildDecisionMap,
+  mergeFieldsFillEmpty,
+  prepareMergeTables,
+  protectedFieldsForTable,
+  type MergeDecisionInput,
+} from "./_backup/mergeHelpers";
+import {
   EMPTY_STORAGE_ID_RESOLVER,
+  collectBackupFileDescriptors,
   collectBackupFiles,
   discardStoredFiles,
   readBatch,
   restoreTable,
   storeBackupFiles,
   walkChunks,
+  type BackupFileDescriptor,
   type BatchArgs,
   type InsertedPairs,
   type StorageIdResolver,
@@ -47,6 +61,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  mutation,
   query,
   type ActionCtx,
   type MutationCtx,
@@ -189,6 +204,119 @@ const batchArgs = {
   storageIdMapJson: v.optional(v.string()),
 };
 
+function normalizeOptionalUserField(
+  ctx: MutationCtx,
+  obj: Record<string, unknown>,
+  field: string,
+): void {
+  const value = obj[field];
+  if (typeof value === "string" && ctx.db.normalizeId("users", value) === null) {
+    delete obj[field];
+  }
+}
+
+function normalizeRequiredUserField(
+  ctx: MutationCtx,
+  obj: Record<string, unknown>,
+  field: string,
+  fallbackUserId: Id<"users">,
+): void {
+  const value = obj[field];
+  if (typeof value === "string" && ctx.db.normalizeId("users", value) === null) {
+    obj[field] = String(fallbackUserId);
+  }
+}
+
+function sanitizeCrossDeploymentRefs(
+  ctx: MutationCtx,
+  table: BackupTableName,
+  doc: Record<string, unknown>,
+  actorUserId: Id<"users">,
+): boolean {
+  if (table === "incidentDocumentLog") {
+    if (
+      typeof doc.documentId !== "string" ||
+      ctx.db.normalizeId("incidentDocuments", doc.documentId) === null
+    ) {
+      return false;
+    }
+    normalizeRequiredUserField(ctx, doc, "byId", actorUserId);
+    return true;
+  }
+
+  if (table === "mailShares") {
+    normalizeRequiredUserField(ctx, doc, "sharedBy", actorUserId);
+    normalizeOptionalUserField(ctx, doc, "contentPurgedBy");
+    return true;
+  }
+
+  if (table === "incidents") {
+    normalizeOptionalUserField(ctx, doc, "assigneeId");
+    normalizeOptionalUserField(ctx, doc, "workshopAssigneeId");
+    if (
+      doc.externalRepair &&
+      typeof doc.externalRepair === "object" &&
+      !Array.isArray(doc.externalRepair)
+    ) {
+      const ext = doc.externalRepair as Record<string, unknown>;
+      normalizeRequiredUserField(ctx, ext, "sentById", actorUserId);
+      normalizeOptionalUserField(ctx, ext, "receivedById");
+    }
+    if (Array.isArray(doc.lifecycleNotes)) {
+      for (const note of doc.lifecycleNotes) {
+        if (note && typeof note === "object" && !Array.isArray(note)) {
+          normalizeOptionalUserField(
+            ctx,
+            note as Record<string, unknown>,
+            "authorId",
+          );
+        }
+      }
+    }
+    if (Array.isArray(doc.documents)) {
+      doc.documents = doc.documents.filter(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          !Array.isArray(entry) &&
+          typeof (entry as Record<string, unknown>)._id === "string" &&
+          ctx.db.normalizeId(
+            "incidentDocuments",
+            (entry as Record<string, unknown>)._id as string,
+          ) !== null,
+      );
+    }
+    return true;
+  }
+
+  if (table === "roles" || table === "receptions") {
+    normalizeOptionalUserField(ctx, doc, "updatedBy");
+  } else if (table === "partRequests") {
+    normalizeOptionalUserField(ctx, doc, "requesterId");
+  } else if (table === "manuals") {
+    normalizeOptionalUserField(ctx, doc, "authorId");
+    if (Array.isArray(doc.history)) {
+      for (const entry of doc.history) {
+        if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          normalizeOptionalUserField(
+            ctx,
+            entry as Record<string, unknown>,
+            "byId",
+          );
+        }
+      }
+    }
+  } else if (table === "stockMovements" || table === "equipmentMovements") {
+    normalizeOptionalUserField(ctx, doc, "actorId");
+  } else if (table === "notifications") {
+    normalizeRequiredUserField(ctx, doc, "userId", actorUserId);
+  } else if (table === "messages") {
+    normalizeRequiredUserField(ctx, doc, "senderId", actorUserId);
+    normalizeRequiredUserField(ctx, doc, "recipientId", actorUserId);
+  }
+  return true;
+}
+
 /**
  * Inserta un lote de filas de una copia remapeando sus referencias. Es el único
  * camino que escribe una restauración: la comprobación previa lo recorre igual y
@@ -227,10 +355,9 @@ async function insertBackupRows(
         });
         continue;
       }
-      const insertedId = await ctx.db.insert(
-        "mailShares",
-        restoreMailShareRow(rawRow, destinationId) as never,
-      );
+      const mailDoc = restoreMailShareRow(rawRow, destinationId);
+      sanitizeCrossDeploymentRefs(ctx, "mailShares", mailDoc, userId);
+      const insertedId = await ctx.db.insert("mailShares", mailDoc as never);
       if (oldId) {
         idMap.set(oldId, String(insertedId));
         createdPairs.push({ oldId, newId: String(insertedId) });
@@ -239,6 +366,9 @@ async function insertBackupRows(
     }
 
     const doc = remapBackupDocument(table, rawRow, idMap, storageIdMap);
+    if (!sanitizeCrossDeploymentRefs(ctx, table, doc, userId)) {
+      continue;
+    }
     const insertedId = await ctx.db.insert(table as TableNames, doc as never);
     if (oldId) {
       idMap.set(oldId, String(insertedId));
@@ -327,6 +457,86 @@ export const checkTableBatch = internalMutation({
       storageIdMap,
     );
     throw new ConvexError({ pairs });
+  },
+});
+
+export const applyMergeBatch = internalMutation({
+  args: {
+    ...batchArgs,
+    decisionsJson: v.string(),
+  },
+  handler: async (ctx, args): Promise<InsertedPairs> => {
+    await assertAdminUser(ctx, args.userId);
+    const table = restoreTable(args.table);
+    const { rows, idMap, storageIdMap } = readBatch(args);
+    const decisions = JSON.parse(args.decisionsJson) as MergeDecisionInput[];
+    const decisionMap = buildDecisionMap(decisions);
+    const createdPairs: InsertedPairs = [];
+    const protectedFields = protectedFieldsForTable(table);
+
+    for (const rawRow of rows) {
+      const oldId = typeof rawRow._id === "string" ? rawRow._id : undefined;
+      const decision = oldId ? decisionMap.get(`${table}::${oldId}`) : undefined;
+
+      if (decision?.decision === "skip") {
+        continue;
+      }
+
+      if (decision?.decision === "unify" && decision.targetId) {
+        const normalizedTarget = ctx.db.normalizeId(
+          table as TableNames,
+          decision.targetId,
+        );
+        if (normalizedTarget !== null) {
+          const existing = (await ctx.db.get(normalizedTarget)) as
+            | Record<string, unknown>
+            | null;
+          if (existing) {
+            const doc = remapBackupDocument(table, rawRow, idMap, storageIdMap);
+            sanitizeCrossDeploymentRefs(ctx, table, doc, args.userId);
+            const patch = mergeFieldsFillEmpty(existing, doc, protectedFields);
+            if (Object.keys(patch).length > 0) {
+              await ctx.db.patch(normalizedTarget, patch as never);
+            }
+            if (oldId) {
+              idMap.set(oldId, String(normalizedTarget));
+              createdPairs.push({ oldId, newId: String(normalizedTarget) });
+            }
+            continue;
+          }
+        }
+      }
+
+      const pairs = await insertBackupRows(
+        ctx,
+        args.userId,
+        table,
+        [rawRow],
+        idMap,
+        storageIdMap,
+      );
+      createdPairs.push(...pairs);
+    }
+
+    return createdPairs;
+  },
+});
+
+export const syncMergeCounters = internalMutation({
+  args: {
+    userId: v.id("users"),
+    maxByPrefix: v.record(v.string(), v.number()),
+  },
+  handler: async (ctx, args) => {
+    await assertAdminUser(ctx, args.userId);
+    const counters = await ctx.db.query("referenceCounters").collect();
+    for (const counter of counters) {
+      const upperKind = counter.kind.toUpperCase();
+      const candidate = args.maxByPrefix[upperKind];
+      if (typeof candidate === "number" && candidate > counter.last) {
+        await ctx.db.patch(counter._id, { last: candidate });
+      }
+    }
   },
 });
 
@@ -973,10 +1183,17 @@ async function walkBackup(
 
 /** Exporta una copia completa en JSON de todas las tablas operativas del taller. */
 export const exportBackup = action({
-  args: {},
+  args: {
+    fileMode: v.optional(v.union(v.literal("inline"), v.literal("urls"))),
+  },
   handler: async (
     ctx,
-  ): Promise<{ rawJson: string; summary: BackupSummary }> => {
+    args,
+  ): Promise<{
+    rawJson: string;
+    summary: BackupSummary;
+    fileDescriptors?: BackupFileDescriptor[];
+  }> => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) {
       throw new ConvexError(NO_SESSION_MSG);
@@ -1005,6 +1222,49 @@ export const exportBackup = action({
       );
     }
 
+    const exportedAt = Date.now();
+
+    // En modo `urls`, Convex no carga binarios en los 64 MB de heap V8: solo
+    // devuelve las URLs firmadas para que el navegador los empaquete.
+    if (args.fileMode === "urls") {
+      const descriptors = await collectBackupFileDescriptors(
+        ctx,
+        userId,
+        collected.tables,
+      );
+      const payload = {
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt,
+        exportedBy: perm.actorName,
+        tables: collected.tables,
+        manifest: backupManifest(collected.tables),
+      };
+
+      await ctx.runMutation(internal.workshopBackup.logAudit, {
+        userId,
+        kind: "export",
+        totalRecords: collected.totalRecords,
+        fileCount: descriptors.files.length,
+        fileBytes: descriptors.bytes,
+      });
+
+      return {
+        rawJson: JSON.stringify(payload),
+        summary: {
+          exportedAt,
+          exportedBy: perm.actorName,
+          totalRecords: collected.totalRecords,
+          tableCounts: collected.tableCounts,
+          fileCount: descriptors.files.length,
+          fileBytes: descriptors.bytes,
+        },
+        ...(descriptors.files.length === 0
+          ? {}
+          : { fileDescriptors: descriptors.files }),
+      };
+    }
+
     // La comprobación de esquema va antes de leer los archivos: si la copia no
     // se pudiera restaurar, no se paga el coste de recorrer el almacén.
     const archivedFiles = await collectBackupFiles(
@@ -1013,7 +1273,6 @@ export const exportBackup = action({
       collected.tables,
     );
 
-    const exportedAt = Date.now();
     const payload = {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
@@ -1048,6 +1307,23 @@ export const exportBackup = action({
   },
 });
 
+export const generateBackupUploadUrl = mutation({
+  args: {},
+  handler: async (ctx): Promise<string> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    await assertAdminUser(ctx, userId);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+async function refreshWorkshopCounters(ctx: ActionCtx): Promise<void> {
+  await ctx.runMutation(internal.dashboard.rebuildStats, {});
+  await ctx.runMutation(internal.publicStats.refresh, {});
+}
+
 /**
  * Restaura una copia de seguridad JSON completa remapeando referencias internas.
  *
@@ -1059,7 +1335,17 @@ export const exportBackup = action({
  * taller deja de estar a medias.
  */
 export const restoreBackup = action({
-  args: { rawJson: v.string() },
+  args: {
+    rawJson: v.string(),
+    preUploadedFiles: v.optional(
+      v.array(
+        v.object({
+          oldStorageId: v.string(),
+          newStorageId: v.id("_storage"),
+        }),
+      ),
+    ),
+  },
   handler: async (
     ctx,
     args,
@@ -1081,9 +1367,15 @@ export const restoreBackup = action({
     }
 
     const parsed = parseWorkshopBackup(args.rawJson);
+    // Liberamos el JSON bruto nada más parsearlo para no retenerlo en el heap
+    // de 64 MB de V8 durante el resto de la restauración.
+    (args as { rawJson: string }).rawJson = "";
     if (!parsed.ok) {
       throw new ConvexError(parsed.error);
     }
+    const auditFileCount =
+      args.preUploadedFiles?.length ?? parsed.summary.fileCount ?? 0;
+    const auditFileBytes = parsed.summary.fileBytes ?? 0;
 
     // 0. Tomar la reserva de mantenimiento antes de tocar nada. Sin ella, un
     //    vaciado o otra restauración podrían entrar entre la comprobación y la
@@ -1135,21 +1427,43 @@ export const restoreBackup = action({
       await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
         userId,
       });
+      await refreshWorkshopCounters(ctx);
 
-      // 2. Comprobar la copia entera antes de vaciar nada: recorre el mismo camino
-      //    de inserción, pero cada lote se revierte. Una fila que el esquema
-      //    rechaza se descubre aquí, con el taller todavía intacto, y no a mitad
-      //    del vaciado.
-      await walkBackup(
-        ctx,
-        userId,
-        parsed.backup.tables,
-        "check",
-        new Map(),
-        async () => {
-          await beat();
-        },
-      );
+      // 2. Subir primero los archivos de la copia (si no vienen ya subidos
+      //    desde el cliente; si algo falla se retiran con `discardStoredFiles`)
+      //    para que la comprobación previa valide las filas con los `storageId`
+      //    remapeados del destino.
+      const storedFileIds: Id<"_storage">[] = [];
+      let storageIdMap = new Map<string, string>();
+      try {
+        if (args.preUploadedFiles && args.preUploadedFiles.length > 0) {
+          for (const entry of args.preUploadedFiles) {
+            storedFileIds.push(entry.newStorageId);
+            storageIdMap.set(entry.oldStorageId, String(entry.newStorageId));
+          }
+        } else {
+          storageIdMap = await storeBackupFiles(
+            ctx,
+            parsed.backup.files,
+            storedFileIds,
+          );
+          parsed.backup.files = undefined;
+        }
+        await walkBackup(
+          ctx,
+          userId,
+          parsed.backup.tables,
+          "check",
+          storageIdMap,
+          async () => {
+            await beat();
+          },
+        );
+      } catch (error) {
+        await discardStoredFiles(ctx, storedFileIds);
+        throw error;
+      }
+      const restoredFiles = storageIdMap.size;
 
       // 3. Guardar en la base el estado actual, en trozos, antes de vaciar. Si el
       //    backend muere a mitad —no solo si la acción llega a ver el fallo—, esta
@@ -1171,23 +1485,6 @@ export const restoreBackup = action({
       );
       const progress = restoreProgressReporter(ctx, userId, batch, beat);
       const targetRecords = parsed.backup.manifest.totalRecords;
-
-      // Los archivos se ponen antes de vaciar nada. Si el almacén falla a
-      // mitad, el taller sigue como estaba; los objetos ya escritos se retiran
-      // para no dejar basura que nadie cita.
-      const storedFileIds: Id<"_storage">[] = [];
-      let storageIdMap: Map<string, string>;
-      try {
-        storageIdMap = await storeBackupFiles(
-          ctx,
-          parsed.backup.files,
-          storedFileIds,
-        );
-      } catch (error) {
-        await discardStoredFiles(ctx, storedFileIds);
-        throw error;
-      }
-      const restoredFiles = storageIdMap.size;
 
       let restoredRecords: number;
       let undoUntil: number;
@@ -1220,6 +1517,7 @@ export const restoreBackup = action({
           totalRecords: restoredRecords,
           undoUntil,
         });
+        await refreshWorkshopCounters(ctx);
       } catch (error) {
         // Pruebas: como si el backend hubiera muerto antes de recuperar.
         if (backupFaults.simulateCrash) throw error;
@@ -1256,8 +1554,8 @@ export const restoreBackup = action({
         userId,
         kind: "restore",
         totalRecords: restoredRecords,
-        fileCount: parsed.summary.fileCount ?? 0,
-        fileBytes: parsed.summary.fileBytes ?? 0,
+        fileCount: auditFileCount,
+        fileBytes: auditFileBytes,
       });
 
       return {
@@ -1391,6 +1689,7 @@ export const undoRestore = action({
       await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
         userId,
       });
+      await refreshWorkshopCounters(ctx);
 
       await ctx.runMutation(internal.workshopBackup.logUndo, {
         userId,
@@ -1514,6 +1813,9 @@ export const recoverInterruptedRestore = internalAction({
             { action: resolution.action, prunedPhotos: pruned.photos },
           );
         }
+        if (resolution.recovered) {
+          await refreshWorkshopCounters(ctx);
+        }
         return { recovered: resolution.recovered };
       } finally {
         await ctx.runMutation(
@@ -1532,6 +1834,288 @@ export const recoverInterruptedRestore = internalAction({
         })
         .catch(() => undefined);
       throw error;
+    }
+  },
+});
+
+function toValidBackupTables(names: readonly string[]): Set<BackupTableName> {
+  const valid = new Set<BackupTableName>();
+  for (const name of names) {
+    if (BACKUP_TABLES.includes(name as BackupTableName)) {
+      valid.add(name as BackupTableName);
+    }
+  }
+  return valid;
+}
+
+/**
+ * Analiza en seco una copia frente al taller actual para proponer
+ * unificaciones, detectar colisiones de código y resumir cambios del merge.
+ */
+export const analyzeBackupMerge = action({
+  args: {
+    rawJson: v.string(),
+    selectedTables: v.array(v.string()),
+    unlinkedOptional: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args): Promise<MergePlan> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    const perm = await ctx.runQuery(internal.workshopBackup.checkAdmin, {
+      userId,
+    });
+    if (!perm.allowed) {
+      throw new ConvexError(perm.reason ?? NO_ADMIN_MSG);
+    }
+
+    const parsed = parseWorkshopBackup(args.rawJson);
+    (args as { rawJson: string }).rawJson = "";
+    if (!parsed.ok) {
+      throw new ConvexError(parsed.error);
+    }
+
+    const resolved = resolveMergeSelection(
+      toValidBackupTables(args.selectedTables),
+      toValidBackupTables(args.unlinkedOptional ?? []),
+    );
+    const target = await ctx.runQuery(
+      internal.workshopBackup.collectAllTables,
+      { userId },
+    );
+
+    return detectMergePlan(
+      resolved.effectiveTables,
+      parsed.backup.tables,
+      target.tables,
+    );
+  },
+});
+
+/**
+ * Fusiona selectivamente las tablas elegidas de una copia con el taller actual,
+ * aplicando las decisiones de conflicto del administrador y guardando foto
+ * previa para poder deshacer durante 10 minutos.
+ */
+export const mergeBackup = action({
+  args: {
+    rawJson: v.string(),
+    selectedTables: v.array(v.string()),
+    unlinkedOptional: v.optional(v.array(v.string())),
+    decisions: v.array(
+      v.object({
+        table: v.string(),
+        oldId: v.string(),
+        decision: v.union(
+          v.literal("unify"),
+          v.literal("create_new"),
+          v.literal("skip"),
+        ),
+        targetId: v.optional(v.string()),
+      }),
+    ),
+    preUploadedFiles: v.optional(
+      v.array(
+        v.object({
+          oldStorageId: v.string(),
+          newStorageId: v.id("_storage"),
+        }),
+      ),
+    ),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    mergedRecords: number;
+    mergedFiles: number;
+    undoUntil: number;
+  }> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) {
+      throw new ConvexError(NO_SESSION_MSG);
+    }
+    const perm = await ctx.runQuery(internal.workshopBackup.checkAdmin, {
+      userId,
+    });
+    if (!perm.allowed) {
+      throw new ConvexError(perm.reason ?? NO_ADMIN_MSG);
+    }
+
+    const parsed = parseWorkshopBackup(args.rawJson);
+    (args as { rawJson: string }).rawJson = "";
+    if (!parsed.ok) {
+      throw new ConvexError(parsed.error);
+    }
+
+    const resolved = resolveMergeSelection(
+      toValidBackupTables(args.selectedTables),
+      toValidBackupTables(args.unlinkedOptional ?? []),
+    );
+    if (resolved.effectiveTables.length === 0) {
+      throw new ConvexError("Debes seleccionar al menos una tabla para fusionar.");
+    }
+
+    const batch = newSnapshotBatch();
+    const leaseToken = await ctx.runMutation(
+      internal.workshopMaintenance.acquireMaintenanceLease,
+      { userId, kind: "restore" as const, batch },
+    );
+    const maintenance = { userId, kind: "restore" as const, token: leaseToken };
+    const beat = snapshotHeartbeat(ctx, userId, batch, leaseToken);
+
+    try {
+      const pending = await ctx.runQuery(
+        internal.workshopBackup.pendingRestoreSnapshot,
+        {},
+      );
+      if (pending !== null) {
+        const undoLive =
+          pending.applied &&
+          pending.undoUntil !== null &&
+          pending.undoUntil > Date.now();
+        if (undoLive) {
+          await ctx.runMutation(internal.workshopBackup.clearSnapshot, {
+            userId,
+            batch: pending.batch,
+          });
+        } else if (Date.now() - pending.aliveAt < SNAPSHOT_STALE_MS) {
+          throw new ConvexError(
+            "Hay una restauración o fusión en marcha. Espera a que termine.",
+          );
+        } else {
+          await resolvePendingSnapshot(ctx, userId, pending, leaseToken);
+        }
+      }
+
+      await ctx.runMutation(internal.workshopBackup.pruneOrphanSnapshots, {
+        userId,
+      });
+      await refreshWorkshopCounters(ctx);
+
+      const storedFileIds: Id<"_storage">[] = [];
+      let storageIdMap = new Map<string, string>();
+      try {
+        if (args.preUploadedFiles && args.preUploadedFiles.length > 0) {
+          for (const entry of args.preUploadedFiles) {
+            storedFileIds.push(entry.newStorageId);
+            storageIdMap.set(entry.oldStorageId, String(entry.newStorageId));
+          }
+        } else {
+          storageIdMap = await storeBackupFiles(
+            ctx,
+            parsed.backup.files,
+            storedFileIds,
+          );
+          parsed.backup.files = undefined;
+        }
+      } catch (error) {
+        await discardStoredFiles(ctx, storedFileIds);
+        throw error;
+      }
+
+      const snapshot = await ctx.runQuery(
+        internal.workshopBackup.collectAllTables,
+        { userId, raw: true },
+      );
+      await saveSnapshot(
+        ctx,
+        userId,
+        snapshot.tables,
+        batch,
+        leaseToken,
+        snapshot.totalRecords,
+        beat,
+      );
+
+      const decisionMap = buildDecisionMap(args.decisions);
+      const prepared = prepareMergeTables(
+        resolved.effectiveTables,
+        parsed.backup.tables,
+        snapshot.tables,
+        decisionMap,
+      );
+
+      const targetRecords = BACKUP_TABLES.reduce(
+        (acc, t) => acc + (prepared.tables[t]?.length ?? 0),
+        0,
+      );
+      const progress = restoreProgressReporter(ctx, userId, batch, beat);
+      const decisionsJson = JSON.stringify(args.decisions);
+
+      let mergedRecords: number;
+      let undoUntil: number;
+      try {
+        await progress("inserting", 0, targetRecords);
+        mergedRecords = await walkChunks(
+          userId,
+          prepared.tables,
+          storageIdMap,
+          async (chunkArgs) => {
+            return await ctx.runMutation(
+              internal.workshopBackup.applyMergeBatch,
+              {
+                ...chunkArgs,
+                decisionsJson,
+              },
+            );
+          },
+          async ({ written }) => {
+            await progress("inserting", written, targetRecords);
+          },
+        );
+        if (Object.keys(prepared.maxNumberByPrefix).length > 0) {
+          await ctx.runMutation(internal.workshopBackup.syncMergeCounters, {
+            userId,
+            maxByPrefix: prepared.maxNumberByPrefix,
+          });
+        }
+        undoUntil = Date.now() + BACKUP_UNDO_WINDOW_MS;
+        await ctx.runMutation(internal.workshopBackup.markSnapshotApplied, {
+          userId,
+          batch,
+          totalRecords: mergedRecords,
+          undoUntil,
+        });
+        await refreshWorkshopCounters(ctx);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        try {
+          await applySnapshot(ctx, userId, snapshot.tables, batch, leaseToken);
+          await discardStoredFiles(ctx, storedFileIds);
+        } catch (recoveryError) {
+          const recoveryDetail =
+            recoveryError instanceof Error
+              ? recoveryError.message
+              : String(recoveryError);
+          throw new ConvexError(
+            `La fusión falló a mitad y no se pudo devolver el taller al estado anterior: ${recoveryDetail}. Fallo original: ${detail}`,
+          );
+        }
+        throw new ConvexError(
+          `La fusión falló a mitad y se ha devuelto el taller al estado anterior: ${detail}`,
+        );
+      }
+
+      await ctx.runMutation(internal.workshopBackup.logAudit, {
+        userId,
+        kind: "restore",
+        totalRecords: mergedRecords,
+        fileCount: storageIdMap.size,
+        fileBytes: parsed.summary.fileBytes ?? 0,
+      });
+
+      return {
+        mergedRecords,
+        mergedFiles: storageIdMap.size,
+        undoUntil,
+      };
+    } finally {
+      await ctx.runMutation(
+        internal.workshopMaintenance.releaseMaintenanceLease,
+        maintenance,
+      );
     }
   },
 });

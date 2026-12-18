@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import {
   BACKUP_TABLES,
   MAX_BACKUP_FILE_BYTES,
+  MAX_BACKUP_FILES,
   MAX_BACKUP_FILES_BYTES,
   collectBackupStorageIds,
   decodeBackupFile,
@@ -102,6 +103,65 @@ export async function walkChunks(
   return written;
 }
 
+export interface BackupFileDescriptor {
+  storageId: string;
+  contentType: string;
+  size: number;
+  url: string;
+}
+
+/**
+ * Valida y resuelve URLs firmadas de descarga para los archivos citados por las
+ * tablas exportables, sin cargar los binarios en la memoria V8 de Convex.
+ */
+export async function collectBackupFileDescriptors(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  tables: WorkshopBackupPayload["tables"],
+): Promise<{ files: BackupFileDescriptor[]; bytes: number }> {
+  const stored = await ctx.runQuery(internal.workshopBackup.listStorageFiles, {
+    userId,
+  });
+  const byId = new Map(stored.map((file) => [file.storageId, file]));
+  const ids = collectBackupStorageIds(tables, new Set(byId.keys()));
+  if (ids.length > MAX_BACKUP_FILES) {
+    throw new ConvexError(
+      "La copia no se ha podido generar: supera el número máximo de archivos.",
+    );
+  }
+  const files: BackupFileDescriptor[] = [];
+  let bytes = 0;
+
+  for (const storageId of ids) {
+    const meta = byId.get(storageId);
+    const url = await ctx.storage.getUrl(storageId as Id<"_storage">);
+    if (!meta || !url) {
+      throw new ConvexError(
+        "La copia no se ha podido generar: un archivo citado ya no está en el almacén.",
+      );
+    }
+    if (meta.size > MAX_BACKUP_FILE_BYTES) {
+      throw new ConvexError(
+        "La copia no se ha podido generar: un archivo supera el tamaño máximo que cabe en ella.",
+      );
+    }
+    bytes += meta.size;
+    if (bytes > MAX_BACKUP_FILES_BYTES) {
+      throw new ConvexError(
+        "La copia no se ha podido generar: entre todos los archivos superan el tamaño máximo que cabe en ella.",
+      );
+    }
+    files.push({
+      storageId,
+      contentType: meta.contentType || "application/octet-stream",
+      size: meta.size,
+      url,
+    });
+  }
+
+  return { files, bytes };
+}
+
 /**
  * Lee del almacén todos los archivos citados por las tablas exportables y los
  * codifica para incluirlos en el JSON de copia de seguridad.
@@ -171,6 +231,7 @@ export async function storeBackupFiles(
     const stored = await ctx.storage.store(
       new Blob([bytes], { type: file.contentType }),
     );
+    file.data = "";
     storedIds.push(stored);
     map.set(file.storageId, String(stored));
   }

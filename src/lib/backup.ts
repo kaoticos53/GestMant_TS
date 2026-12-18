@@ -581,14 +581,23 @@ export function restoreMailShareRow(
 }
 
 const SINGLE_REF_FIELDS: Record<string, readonly string[]> = {
-  equipment: ["modelId"],
-  incidents: ["equipmentId"],
+  equipmentModels: ["supplierId"],
+  equipment: ["modelId", "supplierId"],
+  spareParts: ["supplierId", "replacementPartId"],
+  incidents: ["equipmentId", "parentIncidentId", "maintenanceId"],
   incidentDocuments: ["incidentId"],
   incidentDocumentLog: ["incidentId"],
   partRequests: ["equipmentId", "incidentId"],
   requestDecisions: ["requestId"],
-  purchaseRequests: ["partRequestId", "sparePartId"],
-  receptions: ["orderId"],
+  purchaseRequests: [
+    "requestId",
+    "partRequestId",
+    "sparePartId",
+    "supplierId",
+    "orderId",
+  ],
+  purchaseOrders: ["supplierId"],
+  receptions: ["orderId", "supplierId"],
   maintenanceRecords: ["equipmentId", "requestId"],
   manuals: ["modelId", "equipmentId"],
   stockMovements: ["sparePartId"],
@@ -604,6 +613,7 @@ function remapLineIds(
   lines: unknown,
   fields: readonly string[],
   idMap: ReadonlyMap<string, string>,
+  optionalFields: ReadonlySet<string> = new Set(),
 ): unknown {
   if (!Array.isArray(lines)) return lines;
   return lines.map((line) => {
@@ -613,11 +623,55 @@ function remapLineIds(
       const value = lineObj[field];
       if (typeof value === "string") {
         const mapped = idMap.get(value);
-        if (mapped !== undefined) lineObj[field] = mapped;
+        if (mapped !== undefined) {
+          lineObj[field] = mapped;
+        } else if (optionalFields.has(field)) {
+          delete lineObj[field];
+        }
       }
     }
     return lineObj;
   });
+}
+
+function remapIncidentNestedRefs(
+  clone: Record<string, unknown>,
+  idMap: ReadonlyMap<string, string>,
+): void {
+  if (
+    clone.externalRepair &&
+    typeof clone.externalRepair === "object" &&
+    !Array.isArray(clone.externalRepair)
+  ) {
+    const ext = { ...(clone.externalRepair as Record<string, unknown>) };
+    if (typeof ext.externalWorkshopId === "string") {
+      const mapped = idMap.get(ext.externalWorkshopId);
+      if (mapped !== undefined) {
+        ext.externalWorkshopId = mapped;
+      } else {
+        delete ext.externalWorkshopId;
+      }
+    }
+    clone.externalRepair = ext;
+  }
+
+  if (Array.isArray(clone.history)) {
+    clone.history = clone.history.map((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return entry;
+      }
+      const item = { ...(entry as Record<string, unknown>) };
+      if (typeof item.linkedIncidentId === "string") {
+        const mapped = idMap.get(item.linkedIncidentId);
+        if (mapped !== undefined) {
+          item.linkedIncidentId = mapped;
+        } else {
+          delete item.linkedIncidentId;
+        }
+      }
+      return item;
+    });
+  }
 }
 
 /**
@@ -671,6 +725,10 @@ export function remapBackupDocument(
     }
   }
 
+  if (table === "incidents") {
+    remapIncidentNestedRefs(clone, idMap);
+  }
+
   if (table === "partRequests" && Array.isArray(clone.lines)) {
     clone.lines = remapLineIds(clone.lines, ["sparePartId"], idMap);
   } else if (
@@ -679,8 +737,9 @@ export function remapBackupDocument(
   ) {
     clone.lines = remapLineIds(
       clone.lines,
-      ["sparePartId", "purchaseRequestId"],
+      ["sparePartId", "purchaseRequestId", "requestId"],
       idMap,
+      new Set(["requestId"]),
     );
   }
 
