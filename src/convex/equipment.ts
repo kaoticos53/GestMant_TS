@@ -969,3 +969,41 @@ export const saveCustomSpecs = mutation({
     },
   ),
 });
+
+/** Lista de equipos actualmente prestados ordenados por fecha prevista de devolución. */
+export const activeLoans = query({
+  args: {},
+  handler: async (ctx) => {
+    const me = await memberOrNull(ctx);
+    if (!me || !(await hasAnyCapability(ctx, me, ["viewEquipment", "manageEquipment"]))) {
+      return [];
+    }
+    const items = await ctx.db.query("equipment").collect();
+    const now = Date.now();
+    return items
+      .filter((eq) => eq.decommissionDate === undefined && eq.currentLoan !== undefined)
+      .map((eq) => {
+        const loan = eq.currentLoan!;
+        const expected = loan.expectedReturnAt;
+        const overdue = expected !== undefined && expected < now;
+        return {
+          _id: eq._id,
+          code: eq.code ?? "",
+          name: eq.name,
+          brand: eq.brand ?? "",
+          model: eq.model,
+          location: eq.location ?? "",
+          borrowerName: loan.borrowerName,
+          loanLocation: loan.location ?? "",
+          loanedAt: loan.loanedAt,
+          expectedReturnAt: expected ?? null,
+          notes: loan.notes ?? "",
+          overdue,
+        };
+      })
+      .sort((a, b) => {
+        if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+        return (a.expectedReturnAt ?? Infinity) - (b.expectedReturnAt ?? Infinity);
+      });
+  },
+});

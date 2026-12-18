@@ -103,6 +103,7 @@ const modelArgs = {
   category: v.optional(v.string()),
   defaultMaintenanceIntervalDays: v.optional(v.number()),
   defaultSupplier: v.optional(v.string()),
+  checklist: v.optional(v.array(v.string())),
   description: v.optional(v.string()),
 };
 
@@ -146,6 +147,13 @@ export const create = mutation({
         defaultMaintenanceIntervalDays: args.defaultMaintenanceIntervalDays,
         defaultSupplier,
         ...(supplierId ? { supplierId } : {}),
+        ...(args.checklist
+          ? {
+              checklist: args.checklist
+                .map((s) => s.trim())
+                .filter(Boolean),
+            }
+          : {}),
         description: args.description ? richDocToStore(args.description) : undefined,
         createdAt: now,
         updatedAt: now,
@@ -204,6 +212,9 @@ export const update = mutation({
         defaultMaintenanceIntervalDays: args.defaultMaintenanceIntervalDays,
         defaultSupplier,
         supplierId,
+        checklist: args.checklist
+          ? args.checklist.map((s) => s.trim()).filter(Boolean)
+          : undefined,
         description: args.description ? richDocToStore(args.description) : undefined,
         updatedAt: now,
       });

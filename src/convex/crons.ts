@@ -265,4 +265,15 @@ crons.interval(
   {},
 );
 
+/**
+ * Avisos diarios de mantenimiento preventivo vencido/próximo y garantías
+ * próximas a caducar (con enfriamiento de 7 días por equipo).
+ */
+crons.daily(
+  "avisar preventivos y garantias",
+  { hourUTC: 7, minuteUTC: 30 },
+  internal.maintenance.notifyDuePreventives,
+  {},
+);
+
 export default crons;

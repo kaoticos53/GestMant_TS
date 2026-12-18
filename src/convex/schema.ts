@@ -421,6 +421,7 @@ const schema = defineSchema({
     defaultMaintenanceIntervalDays: v.optional(v.number()), // intervalo preventivo estándar
     defaultSupplier: v.optional(v.string()), // proveedor habitual
     supplierId: v.optional(v.id("catalogs")),
+    checklist: v.optional(v.array(v.string())),
     description: v.optional(v.string()), // especificaciones generales o notas técnicas
     specsTemplate: v.optional(
       v.object({
@@ -455,6 +456,8 @@ const schema = defineSchema({
     warrantyEndDate: v.optional(v.number()), // fin de garantía (timestamp)
     // Plan de mantenimiento preventivo: días entre revisiones (sin plan = vacío)
     maintenanceIntervalDays: v.optional(v.number()),
+    preventiveAlertedAt: v.optional(v.number()),
+    warrantyAlertedAt: v.optional(v.number()),
     operationalState: v.optional(
       v.union(
         v.literal("operational"),
@@ -776,6 +779,9 @@ const schema = defineSchema({
     technician: v.optional(v.string()), // quién la realizó
     // Repuesto/material: peticiones usadas en la intervención
     requestId: v.optional(v.id("partRequests")),
+    checklistResults: v.optional(
+      v.array(v.object({ item: v.string(), done: v.boolean() })),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

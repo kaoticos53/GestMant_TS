@@ -13,13 +13,14 @@ import {
 } from "@/components/ui/sheet";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
-import { LogOut, Menu, PanelLeftOpen, Search } from "lucide-react";
+import { LogOut, Menu, PanelLeftOpen, QrCode, Search } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { MODULE_META } from "../constants/navConfig";
 import { GlobalSearch, type QuickAction, type SearchHit } from "../GlobalSearch";
 import type { NavId, NavItem } from "../types";
+import { QuickScanDialog } from "./QuickScanDialog";
 import { SidebarNavList } from "./sidebar/SidebarNavList";
 
 export interface DashboardHeaderProps {
@@ -63,6 +64,7 @@ export function DashboardHeader({
 }: DashboardHeaderProps) {
   const [internalMobileMenuOpen, setInternalMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const mobileMenuOpen = controlledMobileMenuOpen ?? internalMobileMenuOpen;
   const setMobileMenuOpen =
     onMobileMenuOpenChange ?? setInternalMobileMenuOpen;
@@ -87,13 +89,26 @@ export function DashboardHeader({
             Mostrar menú
           </Button>
           {!isGuest && (
-            <div className="max-w-md flex-1">
-              <GlobalSearch
-                canSearchCatalog={canSearchCatalog}
-                onSelect={onSearchSelect}
-                quickActions={quickActions}
-                shortcutEnabled={sidebarCollapsed}
-              />
+            <div className="flex max-w-md flex-1 items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <GlobalSearch
+                  canSearchCatalog={canSearchCatalog}
+                  onSelect={onSearchSelect}
+                  quickActions={quickActions}
+                  shortcutEnabled={sidebarCollapsed}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 gap-1.5"
+                onClick={() => setScanOpen(true)}
+                title="Escanear código QR o de barras"
+              >
+                <QrCode className="size-4" />
+                Escanear
+              </Button>
             </div>
           )}
           {/* Lo que vivía en el menú: tema, avisos, mensajes y el rol en uso. */}
@@ -142,6 +157,16 @@ export function DashboardHeader({
           <div className="flex shrink-0 items-center gap-1">
             {!isGuest && (
               <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-9"
+                  aria-label="Escanear código"
+                  onClick={() => setScanOpen(true)}
+                >
+                  <QrCode className="size-4" />
+                </Button>
                 <Button
                   type="button"
                   variant={mobileSearchOpen ? "secondary" : "ghost"}
@@ -248,6 +273,12 @@ export function DashboardHeader({
           </div>
         </SheetContent>
       </Sheet>
+
+      <QuickScanDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onSelectResult={onSearchSelect}
+      />
     </>
   );
 }

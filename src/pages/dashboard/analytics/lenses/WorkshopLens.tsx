@@ -38,7 +38,16 @@ export function WorkshopLens({
   const avgResolutionLabel =
     kpis.avgResolutionHours === null
       ? "Sin datos"
-      : `${kpis.avgResolutionHours} h media`;
+      : `${kpis.avgResolutionHours} h MTTR`;
+  const firstResponseLabel =
+    kpis.avgFirstResponseHours === null ||
+    kpis.avgFirstResponseHours === undefined
+      ? null
+      : `${kpis.avgFirstResponseHours} h 1ª resp.`;
+  const recurrenceLabel =
+    kpis.recurrenceRatePct !== undefined && kpis.recurrenceRatePct > 0
+      ? ` · ${kpis.recurrenceRatePct}% reincidencia`
+      : "";
   const overdueExternal = analytics.externalRepairs.filter(
     (item) => item.overdue,
   ).length;
@@ -59,7 +68,7 @@ export function WorkshopLens({
               highlight={`${kpis.resolutionRatePct}% resueltas`}
               highlightClassName="text-emerald-600 dark:text-emerald-400"
               footerIcon={<Clock3 className="size-3.5" />}
-              footerText={`${kpis.resolvedLast30d} cerradas (${periodLabel}) · ${avgResolutionLabel}`}
+              footerText={`${kpis.resolvedLast30d} cerradas (${periodLabel}) · ${avgResolutionLabel}${firstResponseLabel ? ` · ${firstResponseLabel}` : ""}${recurrenceLabel}`}
               onClick={onOpenIncidents}
             />
 

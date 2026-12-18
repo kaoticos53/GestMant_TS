@@ -12,9 +12,11 @@ import {
   MailboxView,
   ManualsView,
   PermissionsView,
+  PreventiveView,
   ProfileView,
   PurchasingView,
   RequestsView,
+  SuppliersView,
   UsersView,
   WorkshopSettingsView,
 } from "./lazyViews";
@@ -279,6 +281,20 @@ export function DashboardTabRenderer({
         <GateLogView
           canManage={can("manageGateLog")}
           isAdmin={adminOk}
+        />
+      );
+
+    case "preventive":
+      return <PreventiveView canManage={can("manageEquipment")} />;
+
+    case "suppliers":
+      return (
+        <SuppliersView
+          canManage={
+            can("managePurchasing") ||
+            can("manageIncidents") ||
+            can("manageEquipment")
+          }
         />
       );
 

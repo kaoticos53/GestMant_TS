@@ -104,6 +104,7 @@ import type * as seedPurchasing from "../seedPurchasing.js";
 import type * as spareParts from "../spareParts.js";
 import type * as stockMovements from "../stockMovements.js";
 import type * as storageCleanup from "../storageCleanup.js";
+import type * as suppliers from "../suppliers.js";
 import type * as trash from "../trash.js";
 import type * as uploads from "../uploads.js";
 import type * as users from "../users.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   spareParts: typeof spareParts;
   stockMovements: typeof stockMovements;
   storageCleanup: typeof storageCleanup;
+  suppliers: typeof suppliers;
   trash: typeof trash;
   uploads: typeof uploads;
   users: typeof users;

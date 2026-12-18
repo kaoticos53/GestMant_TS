@@ -6,6 +6,8 @@ import {
   BarChart3,
   BookOpen,
   Boxes,
+  Building2,
+  CalendarClock,
   CircleAlert,
   ClipboardList,
   Cpu,
@@ -70,6 +72,11 @@ export const MODULE_META: Record<
     description:
       "Libro centralizado de entradas, salidas, paquetería y material en tránsito provisional.",
   },
+  preventive: {
+    title: "Preventivos y Préstamos",
+    description:
+      "Agenda de mantenimiento preventivo, garantías próximas a vencer y préstamos activos.",
+  },
   inventory: {
     title: "Repuestos",
     description:
@@ -79,6 +86,11 @@ export const MODULE_META: Record<
     title: "Equipos",
     description:
       "El inventario del taller, con modelo, número de serie y su mantenimiento preventivo.",
+  },
+  suppliers: {
+    title: "Proveedores y SAT",
+    description:
+      "Directorio de proveedores y servicios técnicos externos con métricas de entrega y reparación.",
   },
   manuals: {
     title: "Manuales",
@@ -201,6 +213,14 @@ export function buildNavItems({
           },
         ]
       : []),
+    {
+      id: "preventive" as const,
+      label: "Preventivos y Préstamos",
+      icon: CalendarClock,
+      badge: 0,
+      group: "operacion" as const,
+      badgeKind: "queue" as const,
+    },
     ...(can("viewInventory")
       ? [
           {
@@ -219,6 +239,18 @@ export function buildNavItems({
             id: "equipment" as const,
             label: "Equipos",
             icon: Cpu,
+            badge: 0,
+            group: "catalogo" as const,
+            badgeKind: "count" as const,
+          },
+        ]
+      : []),
+    ...(canSeePurchasing || can("viewIncidents") || can("viewEquipment")
+      ? [
+          {
+            id: "suppliers" as const,
+            label: "Proveedores y SAT",
+            icon: Building2,
             badge: 0,
             group: "catalogo" as const,
             badgeKind: "count" as const,
@@ -318,8 +350,10 @@ export function computeNavBadges(
     requests: summary?.requests.pending ?? 0,
     purchasing: summary?.purchasing.pending ?? 0,
     gate_log: 0,
+    preventive: 0,
     inventory: summary?.parts.total ?? 0,
     equipment: summary?.equipment ?? 0,
+    suppliers: 0,
     manuals: summary?.manuals ?? 0,
     machines: 0,
     archive: 0,

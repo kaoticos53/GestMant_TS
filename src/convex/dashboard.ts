@@ -510,6 +510,7 @@ export const analytics = query({
           workshopAssigneeName: i.workshopAssigneeName,
           history: i.history,
           lifecycleNotes: i.lifecycleNotes,
+          parentIncidentId: i.parentIncidentId,
           externalRepair: i.externalRepair
             ? {
                 companyName: i.externalRepair.companyName,

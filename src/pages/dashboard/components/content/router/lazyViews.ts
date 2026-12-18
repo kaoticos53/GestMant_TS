@@ -23,9 +23,11 @@ const VIEW_LOADERS = {
   manuals: () => import("../../../ManualsView"),
   machines: () => import("../../../MachinesView"),
   permissions: () => import("../../../PermissionsView"),
+  preventive: () => import("../../../PreventiveView"),
   profile: () => import("../../../ProfileView"),
   purchasing: () => import("../../../PurchasingView"),
   requests: () => import("../../../RequestsView"),
+  suppliers: () => import("../../../SuppliersView"),
   users: () => import("../../../UsersView"),
   settings: () => import("../../../WorkshopSettingsView"),
 } as const satisfies Record<NavId, () => Promise<unknown>>;
@@ -75,6 +77,9 @@ export const MachinesView = lazy(() =>
 export const PermissionsView = lazy(() =>
   VIEW_LOADERS.permissions().then((m) => ({ default: m.PermissionsView })),
 );
+export const PreventiveView = lazy(() =>
+  VIEW_LOADERS.preventive().then((m) => ({ default: m.PreventiveView })),
+);
 export const ProfileView = lazy(() =>
   VIEW_LOADERS.profile().then((m) => ({ default: m.ProfileView })),
 );
@@ -83,6 +88,9 @@ export const PurchasingView = lazy(() =>
 );
 export const RequestsView = lazy(() =>
   VIEW_LOADERS.requests().then((m) => ({ default: m.RequestsView })),
+);
+export const SuppliersView = lazy(() =>
+  VIEW_LOADERS.suppliers().then((m) => ({ default: m.SuppliersView })),
 );
 export const UsersView = lazy(() =>
   VIEW_LOADERS.users().then((m) => ({ default: m.UsersView })),

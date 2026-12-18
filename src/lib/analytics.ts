@@ -80,6 +80,7 @@ export interface AnalyticsIncidentInput {
   workshopAssigneeName?: string;
   history?: ReadonlyArray<{ status: IncidentStatus; at: number }>;
   lifecycleNotes?: ReadonlyArray<{ authorId?: string; deletedAt?: number }>;
+  parentIncidentId?: string;
   externalRepair?: AnalyticsExternalRepairInput;
 }
 
@@ -147,6 +148,8 @@ export interface WorkshopAnalyticsResult {
     resolvedLast30d: number;
     resolutionRatePct: number;
     avgResolutionHours: number | null;
+    avgFirstResponseHours?: number | null;
+    recurrenceRatePct?: number;
     activeRequests: number;
     urgentRequests: number;
     totalParts: number;
@@ -401,6 +404,9 @@ function analyzeIncidentsMetrics({
   let assignedUrgentOrHighCount = 0;
   let unassignedReportedCount = 0;
   let myStaleCount = 0;
+  let firstResponseHoursSum = 0;
+  let firstResponseCount = 0;
+  let recurrenceCount = 0;
 
   const myOpenIncidents: WorkshopAnalyticsResult["myDay"]["myPriorityIncidents"] =
     [];
@@ -423,6 +429,18 @@ function analyzeIncidentsMetrics({
     if (inc.closedAt !== undefined && inc.closedAt >= inc.reportedAt) {
       durationHoursSum += (inc.closedAt - inc.reportedAt) / (60 * 60 * 1000);
       durationCount += 1;
+    }
+
+    const firstAction = inc.history?.find(
+      (h) => h.status !== "reported" && h.at >= inc.reportedAt,
+    );
+    if (firstAction) {
+      firstResponseHoursSum +=
+        (firstAction.at - inc.reportedAt) / (60 * 60 * 1000);
+      firstResponseCount += 1;
+    }
+    if (inc.parentIncidentId) {
+      recurrenceCount += 1;
     }
 
     const eqLabel = (inc.model || inc.equipmentKind || "").trim();
@@ -559,6 +577,14 @@ function analyzeIncidentsMetrics({
         : 0,
     avgResolutionHours:
       durationCount > 0 ? Math.round(durationHoursSum / durationCount) : null,
+    avgFirstResponseHours:
+      firstResponseCount > 0
+        ? Math.round((firstResponseHoursSum / firstResponseCount) * 10) / 10
+        : null,
+    recurrenceRatePct:
+      scopedIncidents.length > 0
+        ? Math.round((recurrenceCount / scopedIncidents.length) * 100)
+        : 0,
     incidentsByStatus: (
       Object.keys(INCIDENT_STATUS_META) as IncidentStatus[]
     ).map((status) => ({
@@ -884,6 +910,8 @@ export function buildWorkshopAnalytics(input: {
       resolvedLast30d: incMetrics.resolvedLast30d,
       resolutionRatePct: incMetrics.resolutionRatePct,
       avgResolutionHours: incMetrics.avgResolutionHours,
+      avgFirstResponseHours: incMetrics.avgFirstResponseHours,
+      recurrenceRatePct: incMetrics.recurrenceRatePct,
       activeRequests: reqMetrics.activeRequests,
       urgentRequests: reqMetrics.urgentRequests,
       totalParts: parts.length,
