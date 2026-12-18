@@ -22,6 +22,7 @@ describe("formatReference — cómo se escribe una referencia", () => {
       partRequest: "PET",
       purchaseRequest: "PC",
       purchaseOrder: "OC",
+      gateLog: "MOV",
     });
   });
 

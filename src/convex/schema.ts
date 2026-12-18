@@ -311,6 +311,26 @@ export const DECISION_REASON_VALUES = [
 ] as const;
 export type DecisionReason = (typeof DECISION_REASON_VALUES)[number];
 
+export const GATE_LOG_STATUSES = {
+  EXPECTED: "expected",
+  RECEIVED: "received",
+  PENDING_DISPATCH: "pending_dispatch",
+  DELIVERED: "delivered",
+  DISPATCHED: "dispatched",
+  RETURNED: "returned",
+  RECORDED: "recorded",
+} as const;
+
+export const gateLogStatusValidator = v.union(
+  v.literal(GATE_LOG_STATUSES.EXPECTED),
+  v.literal(GATE_LOG_STATUSES.RECEIVED),
+  v.literal(GATE_LOG_STATUSES.PENDING_DISPATCH),
+  v.literal(GATE_LOG_STATUSES.DELIVERED),
+  v.literal(GATE_LOG_STATUSES.DISPATCHED),
+  v.literal(GATE_LOG_STATUSES.RETURNED),
+  v.literal(GATE_LOG_STATUSES.RECORDED),
+);
+
 const schema = defineSchema({
   // default auth tables using convex auth.
   ...authTables, // do not remove or modify
@@ -1584,6 +1604,57 @@ const schema = defineSchema({
   })
     .index("by_equipment", ["equipmentId", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
+
+  // Libro centralizado de entradas, salidas, paquetería y material en tránsito
+  // provisional del taller. Combina registros manuales con asientos automáticos
+  // de movimientos de equipos, repuestos, SAT externo y compras.
+  workshopGateLog: defineTable({
+    reference: v.string(),
+    direction: v.union(v.literal("in"), v.literal("out"), v.literal("internal")),
+    category: v.union(
+      v.literal("parcel"),
+      v.literal("material"),
+      v.literal("equipment"),
+      v.literal("part"),
+      v.literal("other"),
+    ),
+    status: gateLogStatusValidator,
+    provisional: v.optional(v.boolean()),
+    title: v.string(),
+    quantity: v.optional(v.number()),
+    unit: v.optional(v.string()),
+    carrier: v.optional(v.string()),
+    trackingNumber: v.optional(v.string()),
+    packagesCount: v.optional(v.number()),
+    origin: v.optional(v.string()),
+    destination: v.optional(v.string()),
+    storageLocation: v.optional(v.string()),
+    recipientUserId: v.optional(v.id("users")),
+    recipientName: v.optional(v.string()),
+    expectedAt: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()),
+    dispatchedAt: v.optional(v.number()),
+    linkedEntryId: v.optional(v.id("workshopGateLog")),
+    equipmentId: v.optional(v.id("equipment")),
+    sparePartId: v.optional(v.id("spareParts")),
+    incidentId: v.optional(v.id("incidents")),
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
+    requestId: v.optional(v.id("partRequests")),
+    sourceTable: v.optional(v.string()),
+    sourceId: v.optional(v.string()),
+    photoStorageId: v.optional(v.id("_storage")),
+    notes: v.optional(v.string()),
+    actorId: v.optional(v.id("users")),
+    actorName: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_createdAt", ["createdAt"])
+    .index("by_status", ["status", "createdAt"])
+    .index("by_category", ["category", "createdAt"])
+    .index("by_reference", ["reference"])
+    .index("by_source", ["sourceTable", "sourceId"])
+    .index("by_purchase_order", ["purchaseOrderId"]),
 
   // Histórico de correos salientes: qué salió, a quién y qué contestó el
   // servicio. Guarda el sobre —destinatarios, copia oculta, asunto y resultado—

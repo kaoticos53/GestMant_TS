@@ -2,6 +2,7 @@ import type { api } from "@/convex/_generated/api";
 import type { Capability } from "@/lib/permissions";
 import {
   Archive,
+  ArrowLeftRight,
   BarChart3,
   BookOpen,
   Boxes,
@@ -63,6 +64,11 @@ export const MODULE_META: Record<
     title: "Compras",
     description:
       "Lo que el almacén no cubre: órdenes por proveedor y recepciones con su albarán.",
+  },
+  gate_log: {
+    title: "Entradas y Salidas",
+    description:
+      "Libro centralizado de entradas, salidas, paquetería y material en tránsito provisional.",
   },
   inventory: {
     title: "Repuestos",
@@ -177,6 +183,18 @@ export function buildNavItems({
             id: "purchasing" as const,
             label: "Compras",
             icon: ShoppingCart,
+            badge: 0,
+            group: "operacion" as const,
+            badgeKind: "queue" as const,
+          },
+        ]
+      : []),
+    ...(can("viewGateLog")
+      ? [
+          {
+            id: "gate_log" as const,
+            label: "Entradas y Salidas",
+            icon: ArrowLeftRight,
             badge: 0,
             group: "operacion" as const,
             badgeKind: "queue" as const,
@@ -299,6 +317,7 @@ export function computeNavBadges(
     incidents: summary?.incidents.reported ?? 0,
     requests: summary?.requests.pending ?? 0,
     purchasing: summary?.purchasing.pending ?? 0,
+    gate_log: 0,
     inventory: summary?.parts.total ?? 0,
     equipment: summary?.equipment ?? 0,
     manuals: summary?.manuals ?? 0,

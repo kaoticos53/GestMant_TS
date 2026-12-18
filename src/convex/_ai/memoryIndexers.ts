@@ -3,6 +3,7 @@ import type { MutationCtx } from "../_generated/server";
 import {
   formatEquipmentChunk,
   formatEquipmentMovementChunk,
+  formatGateLogChunk,
   formatIncidentChunk,
   formatManualChunk,
   formatPartChunk,
@@ -139,6 +140,24 @@ const WORKSHOP_MEMORY_INDEXERS: Record<SyncableWorkshopModule, AiMemoryIndexer> 
           toLocation: eqMov.toLocation,
           actorName: eqMov.actorName,
           note: eqMov.note,
+        });
+      }
+      const gate = await ctx.db.get(entityId as Id<"workshopGateLog">);
+      if (gate) {
+        return formatGateLogChunk({
+          id: gate._id,
+          reference: gate.reference,
+          direction: gate.direction,
+          category: gate.category,
+          status: gate.status,
+          title: gate.title,
+          carrier: gate.carrier,
+          trackingNumber: gate.trackingNumber,
+          origin: gate.origin,
+          destination: gate.destination,
+          storageLocation: gate.storageLocation,
+          recipientName: gate.recipientName,
+          actorName: gate.actorName,
         });
       }
       return null;

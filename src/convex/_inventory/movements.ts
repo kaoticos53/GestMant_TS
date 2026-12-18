@@ -2,6 +2,7 @@ import { computeStockDelta, type EquipmentMovementKind, type StockMovementKind }
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleWorkshopMemorySync } from "../aiMemory";
+import { recordAutoGateMovement } from "../gateLog";
 
 export async function recordStockMovement(
   ctx: MutationCtx,
@@ -28,6 +29,7 @@ export async function recordStockMovement(
   }
 
   const delta = change ? change.delta : args.nextStock - args.previousStock;
+  const now = args.createdAt ?? Date.now();
   const id = await ctx.db.insert("stockMovements", {
     sparePartId: args.sparePartId,
     partCode: args.partCode,
@@ -40,9 +42,28 @@ export async function recordStockMovement(
     ...(args.reference?.trim() ? { reference: args.reference.trim() } : {}),
     ...(args.actorId ? { actorId: args.actorId } : {}),
     actorName: args.actorName.trim() || "Sistema",
-    createdAt: args.createdAt ?? Date.now(),
+    createdAt: now,
   });
   await scheduleWorkshopMemorySync(ctx, "movements", id);
+
+  const direction =
+    delta > 0 ? "in" : delta < 0 ? "out" : "internal";
+  await recordAutoGateMovement(ctx, {
+    direction,
+    category: "part",
+    status: "recorded",
+    title: `${args.partCode} · ${args.partName}`,
+    quantity: Math.abs(delta),
+    sparePartId: args.sparePartId,
+    sourceTable: "stockMovements",
+    sourceId: id,
+    notes:
+      [args.kind, args.reference, args.reason].filter(Boolean).join(" · ") ||
+      undefined,
+    actorId: args.actorId,
+    actorName: args.actorName.trim() || "Sistema",
+    createdAt: now,
+  });
 }
 
 export async function recordEquipmentMovement(
@@ -62,6 +83,7 @@ export async function recordEquipmentMovement(
     createdAt?: number;
   },
 ): Promise<void> {
+  const now = args.createdAt ?? Date.now();
   const id = await ctx.db.insert("equipmentMovements", {
     equipmentId: args.equipmentId,
     ...(args.equipmentCode ? { equipmentCode: args.equipmentCode } : {}),
@@ -78,7 +100,31 @@ export async function recordEquipmentMovement(
     ...(args.note?.trim() ? { note: args.note.trim() } : {}),
     ...(args.actorId ? { actorId: args.actorId } : {}),
     actorName: args.actorName.trim() || "Sistema",
-    createdAt: args.createdAt ?? Date.now(),
+    createdAt: now,
   });
   await scheduleWorkshopMemorySync(ctx, "movements", id);
+
+  const direction =
+    args.kind === "loan_out" || args.kind === "decommission"
+      ? "out"
+      : args.kind === "location_change"
+        ? "internal"
+        : "in";
+  await recordAutoGateMovement(ctx, {
+    direction,
+    category: "equipment",
+    status: "recorded",
+    title: `${args.equipmentCode ? `${args.equipmentCode} · ` : ""}${args.equipmentName}`,
+    origin: args.fromLocation,
+    destination: args.toLocation ?? args.borrowerName,
+    recipientName: args.borrowerName,
+    expectedAt: args.expectedReturnAt,
+    equipmentId: args.equipmentId,
+    sourceTable: "equipmentMovements",
+    sourceId: id,
+    notes: [args.kind, args.note].filter(Boolean).join(" · ") || undefined,
+    actorId: args.actorId,
+    actorName: args.actorName.trim() || "Sistema",
+    createdAt: now,
+  });
 }

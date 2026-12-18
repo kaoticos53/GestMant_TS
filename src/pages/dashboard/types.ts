@@ -9,6 +9,7 @@ export type NavId =
   | "incidents"
   | "requests"
   | "purchasing"
+  | "gate_log"
   | "inventory"
   | "equipment"
   | "manuals"

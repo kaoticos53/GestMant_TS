@@ -27,6 +27,7 @@ const TABLES = {
   partRequest: "partRequests",
   purchaseRequest: "purchaseRequests",
   purchaseOrder: "purchaseOrders",
+  gateLog: "workshopGateLog",
 } as const satisfies Record<ReferenceKind, string>;
 
 /**

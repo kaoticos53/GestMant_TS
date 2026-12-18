@@ -18,6 +18,7 @@ import { resolveCatalogId } from "./_catalogs/resolve";
 import { syncEquipmentOperationalState } from "./_inventory/equipmentState";
 import { registerIncidentIntake } from "./incidentIntake";
 import { scheduleWorkshopMemorySync } from "./aiMemory";
+import { recordAutoGateMovement } from "./gateLog";
 import { identityNotice, secureMutation } from "./_auth/secureMutation";
 import { trackingOf } from "./_incidents/projections";
 import { resolveSignedStorageUrls } from "./_storage/urls";
@@ -1035,6 +1036,22 @@ export const sendToExternalRepair = mutation({
       );
 
       await scheduleReporterEmail(ctx, incident, nextStatus);
+      await recordAutoGateMovement(ctx, {
+        direction: "out",
+        category: "equipment",
+        status: "dispatched",
+        title: `SAT externo · ${incident.reference} (${incident.equipmentKind} ${incident.model})`,
+        origin: "Taller",
+        destination: companyName,
+        equipmentId: incident.equipmentId,
+        incidentId: incident._id,
+        sourceTable: "incidents:external_out",
+        sourceId: `${incident._id}:${now}`,
+        notes: dispatchNotes,
+        actorId: actor._id,
+        actorName: name,
+        createdAt: now,
+      });
     },
   ),
 });
@@ -1124,6 +1141,24 @@ export const receiveFromExternalRepair = mutation({
       );
 
       await scheduleReporterEmail(ctx, incident, nextStatus);
+      await recordAutoGateMovement(ctx, {
+        direction: "in",
+        category: "equipment",
+        status: "recorded",
+        title: `Retorno SAT · ${incident.reference} (${incident.equipmentKind} ${incident.model})`,
+        origin: incident.externalRepair.companyName,
+        destination: "Taller",
+        equipmentId: incident.equipmentId,
+        incidentId: incident._id,
+        sourceTable: "incidents:external_in",
+        sourceId: `${incident._id}:${now}`,
+        notes: args.deliveryNoteNumber
+          ? `Albarán ${args.deliveryNoteNumber}`
+          : repairNotes,
+        actorId: actor._id,
+        actorName: name,
+        createdAt: now,
+      });
     },
   ),
 });

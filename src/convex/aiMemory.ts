@@ -18,6 +18,7 @@ import { richDocToPlainText } from "../lib/richDoc";
 import {
   formatEquipmentChunk,
   formatEquipmentMovementChunk,
+  formatGateLogChunk,
   formatIncidentChunk,
   formatMailChunk,
   formatManualChunk,
@@ -164,6 +165,7 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
     orders,
     stockMovs,
     eqMovs,
+    gateLogs,
   ] = await Promise.all([
     ctx.db.query("aiKnowledgeChunks").collect(),
     ctx.db.query("incidents").collect(),
@@ -179,6 +181,11 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
       .take(200),
     ctx.db
       .query("equipmentMovements")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(200),
+    ctx.db
+      .query("workshopGateLog")
       .withIndex("by_createdAt")
       .order("desc")
       .take(200),
@@ -301,6 +308,26 @@ async function executeWorkshopRebuild(ctx: MutationCtx): Promise<number> {
         toLocation: mov.toLocation,
         actorName: mov.actorName,
         note: mov.note,
+      }),
+    );
+  }
+
+  for (const entry of gateLogs) {
+    desired.push(
+      formatGateLogChunk({
+        id: entry._id,
+        reference: entry.reference,
+        direction: entry.direction,
+        category: entry.category,
+        status: entry.status,
+        title: entry.title,
+        carrier: entry.carrier,
+        trackingNumber: entry.trackingNumber,
+        origin: entry.origin,
+        destination: entry.destination,
+        storageLocation: entry.storageLocation,
+        recipientName: entry.recipientName,
+        actorName: entry.actorName,
       }),
     );
   }

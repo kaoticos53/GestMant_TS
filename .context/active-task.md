@@ -2,6 +2,10 @@
 
 Sin tarea activa.
 
+---
+
+
+
 `SPEC-0018` aprobada (2026-11-21). F5, F6 y **F7 cerradas**. F7 dejó el backup,
 la restauración como metadatos, el reset y la papelera de huérfanas documentados
 en los tres manuales; corrigió las descargas, el desbordamiento móvil de la

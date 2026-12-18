@@ -46,6 +46,7 @@ export const TAB_ACCESS_POLICY = {
   mailbox: { kind: "capability", capability: "viewMailbox", staffOnly: true },
   settings: { kind: "open" },
   purchasing: { kind: "flag", flag: "canSeePurchasing" },
+  gate_log: { kind: "capability", capability: "viewGateLog", staffOnly: true },
   inventory: { kind: "capability", capability: "viewInventory" },
   manuals: { kind: "capability", capability: "viewManuals", staffOnly: true },
   machines: { kind: "staff" },

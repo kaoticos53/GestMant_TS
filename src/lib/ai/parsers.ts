@@ -4,6 +4,7 @@ import type {
   CatalogModelHint,
   EquipmentLabelExtraction,
   IncidentQaAnswer,
+  ParcelLabelExtraction,
   WorkshopQaAnswer,
 } from "./types";
 
@@ -356,4 +357,41 @@ export function parseWorkshopQaResponse(
   }
 
   return jsonAttempt;
+}
+
+/** Valida y normaliza la respuesta JSON del escáner de etiquetas de paquetería. */
+export function parseParcelLabelResponse(
+  raw: string,
+): { ok: true; value: ParcelLabelExtraction } | { ok: false; error: string } {
+  const obj = extractJsonObject(raw);
+  if (obj === null) {
+    return {
+      ok: false,
+      error: "La respuesta de la IA no devolvió un JSON válido.",
+    };
+  }
+  const cleanStr = (v: unknown): string | undefined =>
+    typeof v === "string" && v.replace(/\s+/g, " ").trim() !== ""
+      ? v.replace(/\s+/g, " ").trim()
+      : undefined;
+
+  const rawCount =
+    typeof obj.packagesCount === "number" &&
+    Number.isFinite(obj.packagesCount) &&
+    obj.packagesCount > 0
+      ? Math.round(obj.packagesCount)
+      : undefined;
+
+  return {
+    ok: true,
+    value: {
+      carrier: cleanStr(obj.carrier),
+      trackingNumber: cleanStr(obj.trackingNumber),
+      sender: cleanStr(obj.sender),
+      recipient: cleanStr(obj.recipient),
+      packagesCount: rawCount,
+      notes: cleanStr(obj.notes),
+      confidence: isConfidence(obj.confidence) ? obj.confidence : "medium",
+    },
+  };
 }

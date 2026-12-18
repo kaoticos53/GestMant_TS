@@ -26,19 +26,24 @@
  * hay y le pregunta lo que toca; aquí solo se decide.
  */
 
-/** Las cuatro series que el taller numera. */
+/** Las series que el taller numera. */
 export type ReferenceKind =
-  "incident" | "partRequest" | "purchaseRequest" | "purchaseOrder";
+  | "incident"
+  | "partRequest"
+  | "purchaseRequest"
+  | "purchaseOrder"
+  | "gateLog";
 
 /**
  * El prefijo de cada serie, que es como se lee («PET-0007»). Va tipado con las
- * cuatro claves para que añadir una serie sin decidir su prefijo no compile.
+ * cinco claves para que añadir una serie sin decidir su prefijo no compile.
  */
 export const REFERENCE_PREFIX: Record<ReferenceKind, string> = {
   incident: "INC",
   partRequest: "PET",
   purchaseRequest: "PC",
   purchaseOrder: "OC",
+  gateLog: "MOV",
 };
 
 /** Las cifras del número: los ceros de delante son del formato, no del número. */

@@ -292,3 +292,13 @@ export interface AiChatMessage {
   tool_calls?: AiToolCall[];
   tool_call_id?: string;
 }
+
+export interface ParcelLabelExtraction {
+  carrier?: string;
+  trackingNumber?: string;
+  sender?: string;
+  recipient?: string;
+  packagesCount?: number;
+  notes?: string;
+  confidence: AiConfidence;
+}

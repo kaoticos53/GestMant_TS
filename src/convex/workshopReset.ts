@@ -46,6 +46,7 @@ const RESET_TABLES: TableNames[] = [
   "stockMovements",
   "equipment",
   "equipmentMovements",
+  "workshopGateLog",
   // El catálogo de modelos es del taller, no del catálogo de repuestos: si no se
   // vacía, volver a cargar la muestra se encuentra los modelos de la anterior.
   "equipmentModels",

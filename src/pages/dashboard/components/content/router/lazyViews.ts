@@ -16,6 +16,7 @@ const VIEW_LOADERS = {
   archive: () => import("../../../ArchiveView"),
   audit: () => import("../../../AuditView"),
   equipment: () => import("../../../EquipmentView"),
+  gate_log: () => import("../../../GateLogView"),
   incidents: () => import("../../../IncidentsView"),
   inventory: () => import("../../../InventoryView"),
   mailbox: () => import("../../../MailboxView"),
@@ -52,6 +53,9 @@ export const AuditView = lazy(() =>
 );
 export const EquipmentView = lazy(() =>
   VIEW_LOADERS.equipment().then((m) => ({ default: m.EquipmentView })),
+);
+export const GateLogView = lazy(() =>
+  VIEW_LOADERS.gate_log().then((m) => ({ default: m.GateLogView })),
 );
 export const IncidentsView = lazy(() =>
   VIEW_LOADERS.incidents().then((m) => ({ default: m.IncidentsView })),

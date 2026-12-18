@@ -14,6 +14,8 @@ export type Capability =
   | "decideRequests"
   | "viewPurchasing"
   | "managePurchasing"
+  | "viewGateLog"
+  | "manageGateLog"
   | "viewInventory"
   | "manageInventory"
   | "viewEquipment"
@@ -109,6 +111,20 @@ export const CAPABILITIES: CapabilityMeta[] = [
     label: "Comprar y recepcionar",
     description:
       "Generar peticiones de compra, montar las órdenes por proveedor, anotar cada artículo y recepcionar el material con su albarán.",
+  },
+  {
+    id: "viewGateLog",
+    group: "Entradas y Salidas",
+    label: "Ver entradas y salidas",
+    description:
+      "Muestra el libro centralizado de entradas, salidas, paquetería y material en tránsito del taller.",
+  },
+  {
+    id: "manageGateLog",
+    group: "Entradas y Salidas",
+    label: "Registrar entradas, salidas y paquetería",
+    description:
+      "Registrar paquetería, material en custodia provisional, salidas/reenvíos y entregas a destinatarios.",
   },
   {
     id: "viewInventory",
@@ -215,6 +231,8 @@ export const DEFAULT_GRANTS: Record<Role, Record<Capability, boolean>> = {
     decideRequests: true,
     viewPurchasing: true,
     managePurchasing: true,
+    viewGateLog: true,
+    manageGateLog: true,
     viewInventory: true,
     manageInventory: true,
     viewEquipment: true,
@@ -238,6 +256,8 @@ export const DEFAULT_GRANTS: Record<Role, Record<Capability, boolean>> = {
     decideRequests: true,
     viewPurchasing: true,
     managePurchasing: true,
+    viewGateLog: true,
+    manageGateLog: true,
     viewInventory: true,
     manageInventory: true,
     viewEquipment: true,
@@ -261,6 +281,8 @@ export const DEFAULT_GRANTS: Record<Role, Record<Capability, boolean>> = {
     decideRequests: false,
     viewPurchasing: false,
     managePurchasing: false,
+    viewGateLog: true,
+    manageGateLog: true,
     viewInventory: false,
     manageInventory: false,
     viewEquipment: false,
@@ -286,6 +308,8 @@ export const DEFAULT_GRANTS: Record<Role, Record<Capability, boolean>> = {
     decideRequests: false,
     viewPurchasing: false,
     managePurchasing: false,
+    viewGateLog: false,
+    manageGateLog: false,
     viewInventory: false,
     manageInventory: false,
     viewEquipment: false,

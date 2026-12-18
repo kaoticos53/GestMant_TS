@@ -9,16 +9,19 @@ import {
   aiCapabilitiesFromGrants,
   buildEquipmentLabelMessages,
   buildIncidentQaMessages,
+  buildParcelLabelMessages,
   buildWorkshopChatMessages,
   isAiRoleAllowed,
   matchCatalogEquipmentModel,
   parseEquipmentLabelResponse,
   parseIncidentQaResponse,
+  parseParcelLabelResponse,
   parseWorkshopQaResponse,
   resolveAllowedAiTools,
   type EquipmentLabelExtraction,
   type IncidentContextItem,
   type IncidentQaAnswer,
+  type ParcelLabelExtraction,
   type WorkshopContextSnapshot,
   type WorkshopQaAnswer,
 } from "../lib/ai";
@@ -678,6 +681,70 @@ export const extractEquipmentLabel = action({
       ...(catalogMatch ? { catalogMatch } : {}),
       ...(existingEquipment ? { existingEquipment } : {}),
     };
+  },
+});
+
+/** Extrae transportista, tracking, remitente y destinatario de una etiqueta de paquetería. */
+export const extractParcelLabel = action({
+  args: {
+    imageDataUrl: v.string(),
+  },
+  handler: async (ctx, args): Promise<ParcelLabelExtraction> => {
+    const member = await ctx.runQuery(internal.ai.activeMemberProfile, {});
+
+    if (
+      !args.imageDataUrl.startsWith("data:image/") ||
+      args.imageDataUrl.length > AI_MAX_IMAGE_DATA_URL_BYTES
+    ) {
+      throw new ConvexError(
+        "La imagen de la etiqueta no es válida o supera el tamaño máximo permitido.",
+      );
+    }
+
+    const config = await ctx.runQuery(internal.aiSettings.resolved, {});
+    if (
+      !config.enabled ||
+      config.apiKey.trim() === "" ||
+      !config.tasks.labelScanner ||
+      !isAiRoleAllowed(member.roles, config.allowedRoles)
+    ) {
+      throw new ConvexError(
+        "El escáner IA de etiquetas no está habilitado para tu usuario o falta configurar DeepSeek en Ajustes.",
+      );
+    }
+
+    await admitAiExecution(ctx, {
+      userId: member.userId,
+      rateLimitPerHour: config.rateLimitPerHour,
+      monthlyTokenBudget: config.monthlyTokenBudget,
+    });
+
+    const taskCfg = config.taskParams.label_scanner;
+    const messages = buildParcelLabelMessages({
+      imageDataUrl: args.imageDataUrl,
+    });
+
+    const res = await runTrackedAiCall(ctx, {
+      userId: member.userId,
+      userName: member.name,
+      task: "label_scanner",
+      model: config.visionModel,
+      run: () =>
+        callDeepSeekJsonWithUsage({
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+          model: config.visionModel,
+          messages,
+          maxTokens: taskCfg.maxTokens,
+          temperature: taskCfg.temperature,
+        }),
+    });
+
+    const parsed = parseParcelLabelResponse(res.content);
+    if (!parsed.ok) {
+      throw new ConvexError(parsed.error);
+    }
+    return parsed.value;
   },
 });
 

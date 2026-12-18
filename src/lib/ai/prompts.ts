@@ -241,3 +241,36 @@ export function buildWorkshopChatMessages(args: {
     { role: "user", content: interpolatedQuestion },
   ];
 }
+
+/** Construye los mensajes multimodales para leer etiquetas de paquetería o albaranes. */
+export function buildParcelLabelMessages(args: {
+  imageDataUrl: string;
+}): AiChatMessage[] {
+  const systemPrompt = [
+    "Eres un asistente experto en lectura de etiquetas de paquetería, mensajería y albaranes de entrega.",
+    "Extrae de la imagen únicamente datos visibles con precisión, sin inventar nada.",
+    "1. Identifica el transportista (SEUR, DHL, MRW, Correos, GLS, UPS, FedEx, Nacex, etc.).",
+    "2. Extrae el código de seguimiento (tracking / nº de expedición / albarán).",
+    "3. Extrae el remitente (origen) y el destinatario (nombre o departamento al que va dirigido).",
+    "4. Si aparece el número de bultos (ej. 1/2, 2 bultos), indícalo como entero en `packagesCount`.",
+    'FORMATO DE SALIDA OBLIGATORIO (JSON válido sin texto extra):',
+    '{ "carrier": string|null, "trackingNumber": string|null, "sender": string|null, "recipient": string|null, "packagesCount": number|null, "notes": string|null, "confidence": "high"|"medium"|"low" }',
+  ].join("\n");
+
+  return [
+    { role: "system", content: systemPrompt },
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Lee esta etiqueta de paquetería o albarán y devuelve el JSON solicitado.",
+        },
+        {
+          type: "image_url",
+          image_url: { url: args.imageDataUrl },
+        },
+      ],
+    },
+  ];
+}

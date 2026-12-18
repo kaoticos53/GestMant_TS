@@ -280,15 +280,54 @@ export function formatEquipmentMovementChunk(mov: {
   };
 }
 
+export function formatGateLogChunk(entry: {
+  id: string;
+  reference: string;
+  direction: string;
+  category: string;
+  status: string;
+  title: string;
+  carrier?: string;
+  trackingNumber?: string;
+  origin?: string;
+  destination?: string;
+  storageLocation?: string;
+  recipientName?: string;
+  actorName: string;
+}): MemoryChunkDraft {
+  const parts = [
+    `[${entry.direction} | ${entry.category} | ${entry.status}]`,
+    `${entry.reference}: ${entry.title}`,
+    entry.carrier ? `Transp: ${entry.carrier}` : "",
+    entry.trackingNumber ? `Track: ${entry.trackingNumber}` : "",
+    entry.origin ? `De: ${entry.origin}` : "",
+    entry.destination ? `A: ${entry.destination}` : "",
+    entry.storageLocation ? `Ubic: ${entry.storageLocation}` : "",
+    entry.recipientName ? `Para: ${entry.recipientName}` : "",
+    `Por: ${entry.actorName}`,
+  ].filter(Boolean);
+  return {
+    scope: "shared",
+    module: "movements",
+    entityId: entry.id,
+    reference: entry.reference,
+    title: `${entry.reference} ${entry.title}`,
+    compactText: cleanText(parts.join(" · "), 240),
+    tags: [entry.category, entry.direction, entry.status, entry.carrier ?? ""].filter(
+      Boolean,
+    ),
+  };
+}
+
 const SYNONYM_GROUPS: readonly (readonly string[])[] = [
   ["averia", "fallo", "roto", "error", "incidencia", "problema"],
   ["fuga", "perdida", "escape", "goteo"],
   ["sn", "serie", "serial"],
   ["repuesto", "pieza", "recambio", "componente", "material"],
-  ["albaran", "entrega", "recepcion", "pedido", "compra", "factura"],
+  ["albaran", "entrega", "recepcion", "pedido", "compra", "factura", "paquete", "paqueteria", "envio", "tracking"],
   ["equipo", "maquina", "aparato", "dispositivo"],
   ["manual", "esquema", "documentacion", "pdf", "guia"],
-  ["traslado", "movimiento", "ubicacion", "cambio"],
+  ["traslado", "movimiento", "ubicacion", "cambio", "transito", "custodia"],
 ];
 
 export function normalizeMemoryToken(value: string): string {

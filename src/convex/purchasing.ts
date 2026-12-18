@@ -5,6 +5,7 @@ import { identityNotice, secureMutation } from "./_auth/secureMutation";
 import { notifyUsers } from "./notify";
 import { freeReference } from "./references";
 import { recordStockMovement } from "./_inventory/movements";
+import { recordAutoGateMovement } from "./gateLog";
 import { syncDashboardStatsIfPresent } from "./_stats/dashboardStats";
 import {
   canAdvancePurchaseOrder,
@@ -19,7 +20,11 @@ import {
 } from "../lib/purchaseFlow";
 import { isPartPurchasable } from "../lib/partLifecycle";
 import { canBuyForRequest } from "../lib/requestFlow";
-import { PURCHASE_ORDER_STATUSES, PURCHASE_REQUEST_STATUSES } from "./schema";
+import {
+  GATE_LOG_STATUSES,
+  PURCHASE_ORDER_STATUSES,
+  PURCHASE_REQUEST_STATUSES,
+} from "./schema";
 
 import { resolveCatalogId } from "./_catalogs/resolve";
 import {
@@ -433,6 +438,22 @@ export const createOrder = mutation({
         });
       }
 
+      await recordAutoGateMovement(ctx, {
+        direction: "in",
+        category: "parcel",
+        status: GATE_LOG_STATUSES.EXPECTED,
+        title: `Pedido ${reference} (${supplier})`,
+        origin: supplier,
+        destination: "Taller",
+        purchaseOrderId: orderId,
+        sourceTable: "purchaseOrders",
+        sourceId: orderId,
+        notes: `${rows.length} línea(s) pedida(s)`,
+        actorId: actor._id,
+        actorName: await actorName(ctx, actor._id),
+        createdAt: now,
+      });
+
       return { reference, orderId, lines: rows.length };
     },
   ),
@@ -574,6 +595,22 @@ export const receive = mutation({
           undefined,
           userId,
         );
+      }
+
+      const expectedGate = await ctx.db
+        .query("workshopGateLog")
+        .withIndex("by_purchase_order", (q) =>
+          q.eq("purchaseOrderId", args.orderId),
+        )
+        .first();
+      if (expectedGate && expectedGate.status === GATE_LOG_STATUSES.EXPECTED) {
+        await ctx.db.patch(expectedGate._id, {
+          status:
+            status === PURCHASE_ORDER_STATUSES.COMPLETED
+              ? GATE_LOG_STATUSES.RECEIVED
+              : GATE_LOG_STATUSES.EXPECTED,
+          updatedAt: Date.now(),
+        });
       }
 
       return {

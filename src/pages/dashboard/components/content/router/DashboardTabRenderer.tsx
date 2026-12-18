@@ -5,6 +5,7 @@ import {
   ArchiveView,
   AuditView,
   EquipmentView,
+  GateLogView,
   IncidentsView,
   InventoryView,
   MachinesView,
@@ -270,6 +271,14 @@ export function DashboardTabRenderer({
           initialSection={target.purchasingSection ?? "pending"}
           initialOrderId={target.purchaseOrderId ?? null}
           onOpenRequest={can("viewRequests") ? openRequest : undefined}
+        />
+      );
+
+    case "gate_log":
+      return (
+        <GateLogView
+          canManage={can("manageGateLog")}
+          isAdmin={adminOk}
         />
       );
 
