@@ -5,6 +5,12 @@
  * Respeta estrictamente el Vocabulario Ubicuo (GLOSARIO.md).
  */
 
+import { GENERATED_CHANGES, GENERATED_DATE } from "./changelog.generated";
+import { APP_VERSION } from "../version";
+
+/** Commit de referencia de la última entrega curada manualmente. */
+export const LAST_RELEASE_COMMIT = "d8f447e";
+
 export type ChangeCategory = "novedad" | "mejora" | "correccion" | "seguridad";
 
 export interface ChangeItem {
@@ -23,6 +29,127 @@ export interface Release {
 }
 
 export const CHANGELOG_RELEASES: readonly Release[] = [
+  {
+    version: "1.4.0",
+    date: "2026-12-18",
+    title: "Entradas y Salidas, Preventivos, Proveedores/SAT y Escáner QR",
+    summary:
+      "Control centralizado de paquetería y material en tránsito, agenda preventiva con checklists, directorio de proveedores/SAT, préstamos activos y métricas MTTR.",
+    highlights: [
+      "Módulo Entradas y Salidas con paquetería, tránsito provisional, fotos y escáner IA",
+      "Agenda de mantenimiento preventivo, alertas de garantía y préstamos de equipos",
+      "Directorio de Proveedores y SAT externos con tiempos medios reales",
+      "Escáner rápido QR / código de barras en cabecera y KPIs MTTR",
+    ],
+    changes: [
+      {
+        category: "novedad",
+        description:
+          "Nuevo módulo Entradas y Salidas (MOV-XXXX) conectado automáticamente con movimientos de equipos, repuestos, SAT externo y preavisos de compras.",
+        tag: "Entradas y Salidas",
+      },
+      {
+        category: "novedad",
+        description:
+          "Gestión de paquetería y entradas provisionales en tránsito con ubicación, fecha prevista, foto de etiqueta/albarán, escáner IA y notificaciones.",
+        tag: "Paquetería",
+      },
+      {
+        category: "novedad",
+        description:
+          "Módulo Preventivos y Préstamos con avisos diarios automáticos, checklists por modelo y devolución de préstamos en un clic.",
+        tag: "Preventivos",
+      },
+      {
+        category: "novedad",
+        description:
+          "Directorio de Proveedores y SAT externos con métricas de pedidos y tiempo medio real de reparación.",
+        tag: "Proveedores",
+      },
+      {
+        category: "mejora",
+        description:
+          "Escáner rápido QR / código de barras desde la cabecera y KPIs de MTTR, primera respuesta y reincidencia en Panel y gráficos.",
+        tag: "Analítica",
+      },
+    ],
+  },
+  {
+    version: "1.3.0",
+    date: "2026-11-30",
+    title: "IA semántica con embeddings, indexación automática y vista dividida",
+    summary:
+      "Búsqueda híbrida con embeddings (Cloudflare Workers AI), indexación continua en segundo plano, vista dividida interactiva y mejoras de usabilidad.",
+    highlights: [
+      "Búsqueda semántica híbrida (1024 dims) compatible con Cloudflare Workers AI",
+      "Indexación y vectorización automática en segundo plano para taller y correo",
+      "Vista dividida (split-view) al abrir paneles de detalle en escritorio",
+    ],
+    changes: [
+      {
+        category: "novedad",
+        description:
+          "Soporte de embeddings de 1024 dimensiones (@cf/baai/bge-m3) y fusión híbrida FTS + vectorial en el asistente IA.",
+        tag: "Asistente IA",
+      },
+      {
+        category: "mejora",
+        description:
+          "Indexación automática incremental al crear o editar registros del taller, sincronizar correos y mediante cron periódico.",
+        tag: "Asistente IA",
+      },
+      {
+        category: "mejora",
+        description:
+          "Vista dividida en escritorio: al abrir un panel lateral derecho el contenido izquierdo se encoge suavemente sin quedar tapado.",
+        tag: "Interfaz",
+      },
+      {
+        category: "mejora",
+        description:
+          "Panel Trabajo en curso sin constancia enriquecido con equipo, serie, ubicación, descripción y prioridad; placeholders más tenues.",
+        tag: "Analítica",
+      },
+      {
+        category: "correccion",
+        description:
+          "Eliminada barra de desplazamiento horizontal espuria en la lista y visor del módulo de Correo.",
+        tag: "Correo",
+      },
+    ],
+  },
+  {
+    version: "1.2.0",
+    date: "2026-11-22",
+    title: "Copias de seguridad portables, fusión selectiva y estabilidad",
+    summary:
+      "Importación y fusión selectiva de copias de seguridad (SPEC-0020), restauración atómica con rollback y mejoras de seguridad.",
+    highlights: [
+      "Fusión selectiva de copias de seguridad con vista previa de conflictos",
+      "Restauración atómica con instantánea previa y recuperación automática",
+      "Endurecimiento de seguridad y actualización de dependencias",
+    ],
+    changes: [
+      {
+        category: "novedad",
+        description:
+          "Fusión selectiva de copias de seguridad con cierre de dependencias, vista previa de conflictos y deshacer.",
+        tag: "Copias",
+      },
+      {
+        category: "mejora",
+        description:
+          "Descarga de copias mediante URLs firmadas y pre-subida desde cliente para superar el límite de 64 MB.",
+        tag: "Copias",
+      },
+      {
+        category: "seguridad",
+        description:
+          "Actualización de @convex-dev/auth y corrección de vulnerabilidades detectadas en auditoría npm.",
+        tag: "Seguridad",
+      },
+    ],
+  },
   {
     version: "1.1.0",
     date: "2026-10-16",
@@ -216,17 +343,37 @@ export const CHANGELOG_RELEASES: readonly Release[] = [
 ];
 
 /**
- * Devuelve todas las versiones registradas ordenadas de más reciente a más antigua.
+ * Devuelve todas las versiones registradas ordenadas de más reciente a más antigua,
+ * anteponiendo automáticamente los cambios de compilaciones posteriores a la
+ * última entrega curada si existen.
  */
 export function getAllReleases(): readonly Release[] {
-  return CHANGELOG_RELEASES;
+  if (GENERATED_CHANGES.length === 0) {
+    return CHANGELOG_RELEASES;
+  }
+  const latestManual = CHANGELOG_RELEASES[0];
+  const autoVersion =
+    APP_VERSION !== latestManual.version
+      ? APP_VERSION
+      : latestManual.version.replace(/(\d+)$/, (n) => String(Number(n) + 1));
+  const autoDate =
+    GENERATED_DATE >= latestManual.date ? GENERATED_DATE : latestManual.date;
+
+  const autoRelease: Release = {
+    version: autoVersion,
+    date: autoDate,
+    title: "Actualizaciones recientes de compilación",
+    summary: `Cambios incorporados automáticamente desde el commit ${LAST_RELEASE_COMMIT}.`,
+    changes: GENERATED_CHANGES,
+  };
+  return [autoRelease, ...CHANGELOG_RELEASES];
 }
 
 /**
  * Devuelve la versión más reciente registrada en la bitácora.
  */
 export function getLatestRelease(): Release {
-  return CHANGELOG_RELEASES[0];
+  return getAllReleases()[0];
 }
 
 /**
@@ -234,7 +381,7 @@ export function getLatestRelease(): Release {
  */
 export function getReleaseByVersion(version: string): Release | undefined {
   const clean = version.trim().replace(/^v/i, "");
-  return CHANGELOG_RELEASES.find((r) => r.version === clean);
+  return getAllReleases().find((r) => r.version === clean);
 }
 
 /**

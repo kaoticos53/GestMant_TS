@@ -9,6 +9,70 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 const VERSION_CONFIG_FILE = path.join(ROOT_DIR, 'version.json');
 const VERSION_TS_FILE = path.join(ROOT_DIR, 'src', 'version.ts');
+const CHANGELOG_TS_FILE = path.join(ROOT_DIR, 'src', 'lib', 'changelog.ts');
+const CHANGELOG_GENERATED_FILE = path.join(ROOT_DIR, 'src', 'lib', 'changelog.generated.ts');
+
+function classifyCommit(subject) {
+  const lower = subject.toLowerCase();
+  if (lower.startsWith('feat') || lower.includes('nuevo') || lower.includes('nueva')) {
+    return 'novedad';
+  }
+  if (lower.startsWith('fix') || lower.includes('correg') || lower.includes('evitar')) {
+    return 'correccion';
+  }
+  if (lower.includes('security') || lower.includes('seguridad') || lower.includes('auth')) {
+    return 'seguridad';
+  }
+  return 'mejora';
+}
+
+function cleanCommitSubject(subject) {
+  return subject
+    .replace(/^(feat|fix|chore|refactor|perf|style|docs|test)(\([^)]+\))?:\s*/i, '')
+    .trim();
+}
+
+function syncGeneratedChangelog() {
+  let baseCommit = '';
+  if (fs.existsSync(CHANGELOG_TS_FILE)) {
+    const raw = fs.readFileSync(CHANGELOG_TS_FILE, 'utf8');
+    const match = raw.match(/LAST_RELEASE_COMMIT\s*=\s*"([^"]+)"/);
+    if (match) baseCommit = match[1];
+  }
+
+  let subjects = [];
+  if (baseCommit) {
+    try {
+      const out = execSync(`git log ${baseCommit}..HEAD --pretty=format:%s`, {
+        cwd: ROOT_DIR,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (out) {
+        subjects = out
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter((s) => s && !s.startsWith('Merge ') && !s.startsWith('chore(version)'));
+      }
+    } catch {
+      subjects = [];
+    }
+  }
+
+  const changes = subjects.slice(0, 12).map((subj) => ({
+    category: classifyCommit(subj),
+    description: cleanCommitSubject(subj),
+    tag: 'Compilación',
+  }));
+
+  const today = new Date().toISOString().slice(0, 10);
+  const content =
+    `import type { ChangeItem } from "./changelog";\n\n` +
+    `export const GENERATED_DATE = ${JSON.stringify(today)};\n` +
+    `export const GENERATED_CHANGES: readonly ChangeItem[] = ${JSON.stringify(changes, null, 2)};\n`;
+
+  fs.writeFileSync(CHANGELOG_GENERATED_FILE, content, 'utf8');
+}
 
 function getGitCommit() {
   try {
@@ -110,6 +174,7 @@ export const versionInfo: VersionInfo = {
   }
 
   fs.writeFileSync(VERSION_TS_FILE, tsContent, 'utf8');
+  syncGeneratedChangelog();
 
   // 3. Comprobar presencia en la bitácora de cambios (CHANGELOG.md)
   const changelogPath = path.join(ROOT_DIR, 'CHANGELOG.md');

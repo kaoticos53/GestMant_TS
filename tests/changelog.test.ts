@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
+  CHANGELOG_RELEASES,
   getAllReleases,
   getLatestRelease,
   getReleaseByVersion,
@@ -138,7 +139,7 @@ describe("Bitácora de cambios entre versiones (src/lib/changelog.ts)", () => {
     expect(existsSync(changelogPath)).toBe(true);
 
     const content = readFileSync(changelogPath, "utf8");
-    for (const r of releases) {
+    for (const r of CHANGELOG_RELEASES) {
       expect(
         content.includes(`## [${r.version}]`),
         `CHANGELOG.md debe incluir el encabezado para la versión [${r.version}]`,

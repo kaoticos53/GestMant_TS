@@ -8,6 +8,39 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.4.0] - 2026-12-18
+
+### Novedades
+
+- **Entradas y Salidas:** Nuevo módulo (`MOV-XXXX`) que centraliza entradas, salidas, paquetería (con transportista, tracking, foto de etiqueta/albarán y escáner IA) y material en tránsito provisional, conectado automáticamente con equipos, repuestos, SAT externo y compras.
+- **Preventivos y Préstamos:** Agenda de mantenimiento preventivo con avisos diarios de vencimiento/garantía, checklists por modelo de equipo y agenda de préstamos activos con devolución en un clic.
+- **Proveedores y SAT:** Directorio de proveedores y servicios técnicos externos con contactos y tiempos medios reales.
+- **Escáner rápido y KPIs:** Escáner QR / código de barras en cabecera y métricas MTTR, primera respuesta y reincidencia en Panel y gráficos.
+
+## [1.3.0] - 2026-11-30
+
+### Novedades
+
+- **Asistente IA:** Búsqueda semántica híbrida (1024 dimensiones, `@cf/baai/bge-m3` en Cloudflare Workers AI) con indexación y vectorización automática en segundo plano.
+
+### Mejoras
+
+- **Interfaz:** Vista dividida (*split-view*) en escritorio al abrir paneles laterales derechos, panel *Trabajo en curso sin constancia* enriquecido y placeholders más tenues.
+
+### Correcciones
+
+- **Correo:** Eliminada barra de desplazamiento horizontal espuria en lista y visor.
+
+## [1.2.0] - 2026-11-22
+
+### Novedades
+
+- **Copias de seguridad:** Fusión selectiva (`SPEC-0020`), pre-subida desde cliente, URLs firmadas y restauración atómica con rollback.
+
+### Seguridad
+
+- Actualización de `@convex-dev/auth` y corrección de vulnerabilidades detectadas en auditoría `npm`.
+
 ### Mejoras
 
 - **Ajustes del taller:** Los catálogos maestros y de autocompletado —marcas, ubicaciones de equipos y de almacén, proveedores, puestos y categorías de repuestos— se leen ya como la tabla de modelos: valor canónico, su forma normalizada y las acciones de editar, fusionar y eliminar, con el alto acotado a la pantalla y el pie de páginas a la vista. Cambiar de catálogo o afinar la búsqueda vuelve a la primera página, y el recuento de arriba deja de decir «registradas» cuando el catálogo es masculino.
